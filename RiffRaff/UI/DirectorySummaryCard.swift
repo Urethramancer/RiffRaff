@@ -4,11 +4,13 @@ import SwiftUI
 struct DirectorySummaryCard: View {
 	let summary: DirectorySummary
 
+	@Environment(\.uiScale) private var uiScale
+
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
-			HStack(spacing: 6) {
+		VStack(alignment: .leading, spacing: 6 * uiScale) {
+			HStack(spacing: 6 * uiScale) {
 				Text("DIRECTORY SUMMARY")
-					.font(.system(size: 9.5, weight: .semibold))
+					.font(.system(size: 9.5 * uiScale, weight: .semibold))
 					.foregroundStyle(.secondary)
 				Spacer()
 				if summary.isScanning {
@@ -17,13 +19,13 @@ struct DirectorySummaryCard: View {
 				}
 				if !summary.isScanning || summary.fileCount > 0 {
 					Text(summary.formattedSize)
-						.font(.system(size: 11, weight: .semibold, design: .monospaced))
+						.font(.system(size: 11 * uiScale, weight: .semibold, design: .monospaced))
 				}
 			}
 
 			if !summary.isScanning || summary.fileCount > 0 {
 				Text("\(summary.fileCount) files, \(summary.subdirectoryCount) folders\(summary.wasTruncated ? " (capped)" : "")")
-					.font(.system(size: 10.5))
+					.font(.system(size: 10.5 * uiScale))
 					.foregroundStyle(.secondary)
 
 				if !summary.breakdown.isEmpty {
@@ -37,21 +39,21 @@ struct DirectorySummaryCard: View {
 							}
 						}
 					}
-					.frame(height: 7)
-					.clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+					.frame(height: 7 * uiScale)
+					.clipShape(RoundedRectangle(cornerRadius: 3.5 * uiScale, style: .continuous))
 
-					LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 3) {
+					LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 3 * uiScale) {
 						ForEach(summary.breakdown.prefix(6)) { entry in
-							HStack(spacing: 4) {
+							HStack(spacing: 4 * uiScale) {
 								Circle()
 									.fill(entry.category.color)
-									.frame(width: 6, height: 6)
+									.frame(width: 6 * uiScale, height: 6 * uiScale)
 								Text(entry.category.rawValue)
-									.font(.system(size: 10))
+									.font(.system(size: 10 * uiScale))
 									.lineLimit(1)
 								Spacer(minLength: 2)
 								Text("\(Int((entry.fraction * 100).rounded()))%")
-									.font(.system(size: 9.5, design: .monospaced))
+									.font(.system(size: 9.5 * uiScale, design: .monospaced))
 									.foregroundStyle(.secondary)
 							}
 						}
@@ -59,8 +61,8 @@ struct DirectorySummaryCard: View {
 				}
 			}
 		}
-		.padding(8)
+		.padding(8 * uiScale)
 		.background(Color.primary.opacity(0.04))
-		.clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: 8 * uiScale, style: .continuous))
 	}
 }

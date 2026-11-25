@@ -2,6 +2,11 @@ import SwiftUI
 
 /// Interactive user guide window explaining Riff-Raff's features, prefixes, and shortcuts.
 struct HelpView: View {
+	let configStore: ConfigStore
+
+	private var scale: CGFloat {
+		configStore.config.uiScaleFactor
+	}
 	private enum Topic: String, CaseIterable, Identifiable {
 		case overview = "Getting Started"
 		case search = "Search & Apps"
@@ -32,16 +37,17 @@ struct HelpView: View {
 		HSplitView {
 			List(Topic.allCases, selection: $selectedTopic) { topic in
 				Label(topic.rawValue, systemImage: topic.icon)
+					.font(.system(size: 13 * scale))
 					.tag(topic)
 			}
 			.listStyle(.sidebar)
-			.frame(minWidth: 185, maxWidth: 210)
+			.frame(minWidth: 185 * scale, maxWidth: 220 * scale)
 
 			ScrollView {
-				VStack(alignment: .leading, spacing: 18) {
+				VStack(alignment: .leading, spacing: 18 * scale) {
 					topicContent(for: selectedTopic)
 				}
-				.padding(24)
+				.padding(24 * scale)
 				.frame(maxWidth: .infinity, alignment: .leading)
 			}
 		}
@@ -143,52 +149,53 @@ struct HelpView: View {
 	}
 
 	private func topicHeader(_ title: String, subtitle: String) -> some View {
-		VStack(alignment: .leading, spacing: 4) {
+		VStack(alignment: .leading, spacing: 4 * scale) {
 			Text(title)
-				.font(.title2.bold())
+				.font(.system(size: 22 * scale, weight: .bold))
 			Text(subtitle)
-				.font(.subheadline)
+				.font(.system(size: 13 * scale))
 				.foregroundStyle(.secondary)
 		}
 	}
 
 	private func helpCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-		VStack(alignment: .leading, spacing: 8) {
+		VStack(alignment: .leading, spacing: 8 * scale) {
 			Text(title)
-				.font(.headline)
-			VStack(alignment: .leading, spacing: 6) {
+				.font(.system(size: 14 * scale, weight: .semibold))
+			VStack(alignment: .leading, spacing: 6 * scale) {
 				content()
 			}
 		}
-		.padding(14)
+		.padding(14 * scale)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(Color.primary.opacity(0.04))
-		.clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: 10 * scale, style: .continuous))
 	}
 
 	private func shortcutRow(_ keys: String, _ description: String) -> some View {
-		HStack(alignment: .top, spacing: 12) {
+		HStack(alignment: .top, spacing: 12 * scale) {
 			Text(keys)
-				.font(.system(size: 12, weight: .semibold, design: .monospaced))
-				.padding(.horizontal, 8)
-				.padding(.vertical, 3)
+				.font(.system(size: 12 * scale, weight: .semibold, design: .monospaced))
+				.padding(.horizontal, 8 * scale)
+				.padding(.vertical, 3 * scale)
 				.background(Color.accentColor.opacity(0.15))
 				.foregroundStyle(Color.accentColor)
-				.clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-				.frame(minWidth: 110, alignment: .leading)
+				.clipShape(RoundedRectangle(cornerRadius: 6 * scale, style: .continuous))
+				.frame(minWidth: 110 * scale, alignment: .leading)
 
 			Text(description)
-				.font(.body)
+				.font(.system(size: 13 * scale))
 				.foregroundStyle(.primary)
 		}
 	}
 
 	private func bullet(_ text: String) -> some View {
-		HStack(alignment: .top, spacing: 8) {
+		HStack(alignment: .top, spacing: 8 * scale) {
 			Text("•")
+				.font(.system(size: 13 * scale))
 				.foregroundStyle(.secondary)
 			Text(text)
-				.font(.body)
+				.font(.system(size: 13 * scale))
 		}
 	}
 }

@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		panelController = LauncherPanelController(
 			rootView: launcherView,
 			commandRunner: commandRunner,
+			configStore: configStore,
 			onShow: { },
 			onHide: { [weak self] in
 				self?.queryRouter.clear()
@@ -128,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 					limit: self.configStore.config.clipboardHistoryLimit
 				)
 				self.queryRouter.refresh()
+			},
+			onScaleChanged: { [weak self] in
+				self?.panelController.refreshSize()
 			}
 		)
 		let hosting = NSHostingController(rootView: view)
@@ -153,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			return
 		}
 
-		let hosting = NSHostingController(rootView: HelpView())
+		let hosting = NSHostingController(rootView: HelpView(configStore: configStore))
 		let window = NSWindow(contentViewController: hosting)
 		window.title = "Riff-Raff Help"
 		window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

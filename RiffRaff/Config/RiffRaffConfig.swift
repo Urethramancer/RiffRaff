@@ -378,6 +378,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var useCustomCommandPath: Bool
 	var customCommandPathDirectories: [String]
 	var shellWorkingDirectory: String
+	var uiScalePercent: Int
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -393,7 +394,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		workflows: [WorkflowRule] = [],
 		useCustomCommandPath: Bool = false,
 		customCommandPathDirectories: [String] = RiffRaffConfig.defaultCustomPathDirectories,
-		shellWorkingDirectory: String = "~"
+		shellWorkingDirectory: String = "~",
+		uiScalePercent: Int = 100
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -409,6 +411,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.useCustomCommandPath = useCustomCommandPath
 		self.customCommandPathDirectories = customCommandPathDirectories
 		self.shellWorkingDirectory = shellWorkingDirectory
+		self.uiScalePercent = Self.clampedUIScalePercent(uiScalePercent)
 	}
 
 	init(from decoder: Decoder) throws {
@@ -428,6 +431,20 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		useCustomCommandPath = try container.decodeIfPresent(Bool.self, forKey: .useCustomCommandPath) ?? defaults.useCustomCommandPath
 		customCommandPathDirectories = try container.decodeIfPresent([String].self, forKey: .customCommandPathDirectories) ?? defaults.customCommandPathDirectories
 		shellWorkingDirectory = try container.decodeIfPresent(String.self, forKey: .shellWorkingDirectory) ?? defaults.shellWorkingDirectory
+		let rawScale = try container.decodeIfPresent(Int.self, forKey: .uiScalePercent) ?? defaults.uiScalePercent
+		uiScalePercent = Self.clampedUIScalePercent(rawScale)
+	}
+
+	static let supportedUIScalePercents: [Int] = [100, 125, 150, 175, 200, 225, 250]
+
+	static func clampedUIScalePercent(_ percent: Int) -> Int {
+		let clamped = min(max(percent, 100), 250)
+		let snapped = ((clamped + 12) / 25) * 25
+		return min(max(snapped, 100), 250)
+	}
+
+	var uiScaleFactor: CGFloat {
+		CGFloat(Self.clampedUIScalePercent(uiScalePercent)) / 100.0
 	}
 
 	static let defaultCustomPathDirectories: [String] = [

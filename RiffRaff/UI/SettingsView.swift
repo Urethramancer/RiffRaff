@@ -7,13 +7,19 @@ struct SettingsView: View {
 	@Bindable var configStore: ConfigStore
 	let hotKeyManager: HotKeyManager
 	var onSearchConfigChanged: () -> Void = {}
+	var onScaleChanged: () -> Void = {}
+
+	private var scale: CGFloat {
+		configStore.config.uiScaleFactor
+	}
 
 	var body: some View {
 		TabView {
 			GeneralSettingsTab(
 				configStore: configStore,
 				hotKeyManager: hotKeyManager,
-				onSearchConfigChanged: onSearchConfigChanged
+				onSearchConfigChanged: onSearchConfigChanged,
+				onScaleChanged: onScaleChanged
 			)
 				.tabItem {
 					Label("General", systemImage: "gearshape")
@@ -47,6 +53,8 @@ struct SettingsView: View {
 					Label("Shell", systemImage: "terminal.fill")
 				}
 		}
+		.font(.system(size: 13 * scale))
+		.environment(\.uiScale, scale)
 		.padding(16)
 		.frame(minWidth: 680, minHeight: 480)
 	}
@@ -56,6 +64,7 @@ private struct GeneralSettingsTab: View {
 	@Bindable var configStore: ConfigStore
 	let hotKeyManager: HotKeyManager
 	let onSearchConfigChanged: () -> Void
+	let onScaleChanged: () -> Void
 
 	@State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
 	@State private var loginStatusMessage: String?
@@ -81,6 +90,22 @@ private struct GeneralSettingsTab: View {
 					),
 					in: 5...25
 				)
+
+				Picker(
+					"GUI Scale",
+					selection: Binding(
+						get: { RiffRaffConfig.clampedUIScalePercent(configStore.config.uiScalePercent) },
+						set: { newValue in
+							configStore.config.uiScalePercent = RiffRaffConfig.clampedUIScalePercent(newValue)
+							configStore.save()
+							onScaleChanged()
+						}
+					)
+				) {
+					ForEach(RiffRaffConfig.supportedUIScalePercents, id: \.self) { percent in
+						Text("\(percent)%").tag(percent)
+					}
+				}
 
 				Toggle("Launch Riff-Raff at Login", isOn: $launchAtLogin)
 					.onChange(of: launchAtLogin) { _, enabled in

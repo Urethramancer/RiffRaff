@@ -8,37 +8,39 @@ struct LauncherResultRow: View {
 	var isRunning: Bool = false
 	var launchedByRiffRaff: Bool = false
 
+	@Environment(\.uiScale) private var uiScale
+
 	var body: some View {
-		HStack(spacing: 10) {
+		HStack(spacing: 10 * uiScale) {
 			Image(nsImage: item.icon)
 				.resizable()
-				.frame(width: 28, height: 28)
+				.frame(width: 28 * uiScale, height: 28 * uiScale)
 
-			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: 6) {
+			VStack(alignment: .leading, spacing: 2 * uiScale) {
+				HStack(spacing: 6 * uiScale) {
 					Text(item.title)
-						.font(.system(size: 13.5, weight: .medium))
+						.font(.system(size: 13.5 * uiScale, weight: .medium))
 						.lineLimit(1)
 
 					if isRunning {
 						Circle()
 							.fill(Color.green)
-							.frame(width: 6, height: 6)
+							.frame(width: 6 * uiScale, height: 6 * uiScale)
 							.help(launchedByRiffRaff ? "Running (launched by Riff-Raff)" : "Running")
 					}
 
 					if item.isExcluded {
 						Text("Excluded")
-							.font(.system(size: 9.5, weight: .semibold))
-							.padding(.horizontal, 5)
-							.padding(.vertical, 1)
+							.font(.system(size: 9.5 * uiScale, weight: .semibold))
+							.padding(.horizontal, 5 * uiScale)
+							.padding(.vertical, 1 * uiScale)
 							.background(Color.orange.opacity(0.18))
 							.foregroundStyle(.orange)
-							.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+							.clipShape(RoundedRectangle(cornerRadius: 4 * uiScale, style: .continuous))
 					}
 				}
 				Text(item.subtitle)
-					.font(.system(size: 11))
+					.font(.system(size: 11 * uiScale))
 					.foregroundStyle(isSelected && !isDimmed ? AnyShapeStyle(.primary.opacity(0.75)) : AnyShapeStyle(.secondary))
 					.lineLimit(1)
 					.truncationMode(.middle)
@@ -48,14 +50,14 @@ struct LauncherResultRow: View {
 
 			if item.kind == .directory {
 				Image(systemName: "chevron.right")
-					.font(.system(size: 10, weight: .semibold))
+					.font(.system(size: 10 * uiScale, weight: .semibold))
 					.foregroundStyle(.tertiary)
 			}
 		}
-		.padding(.horizontal, 10)
-		.padding(.vertical, 6)
+		.padding(.horizontal, 10 * uiScale)
+		.padding(.vertical, 6 * uiScale)
 		.background(
-			RoundedRectangle(cornerRadius: 8, style: .continuous)
+			RoundedRectangle(cornerRadius: 8 * uiScale, style: .continuous)
 				.fill(
 					isSelected
 						? Color.accentColor.opacity(isDimmed ? 0.14 : 0.25)
@@ -70,19 +72,21 @@ struct MicroSidebarRow: View {
 	let action: MicroSidebarAction
 	let isFocused: Bool
 
+	@Environment(\.uiScale) private var uiScale
+
 	var body: some View {
-		HStack(spacing: 8) {
+		HStack(spacing: 8 * uiScale) {
 			Image(nsImage: action.icon)
 				.resizable()
-				.frame(width: 16, height: 16)
+				.frame(width: 16 * uiScale, height: 16 * uiScale)
 
-			VStack(alignment: .leading, spacing: 1) {
+			VStack(alignment: .leading, spacing: 1 * uiScale) {
 				Text(action.title)
-					.font(.system(size: 12, weight: .medium))
+					.font(.system(size: 12 * uiScale, weight: .medium))
 					.lineLimit(1)
 				if let subtitle = action.subtitle, !subtitle.isEmpty {
 					Text(subtitle)
-						.font(.system(size: 10, design: .monospaced))
+						.font(.system(size: 10 * uiScale, design: .monospaced))
 						.foregroundStyle(.secondary)
 						.lineLimit(1)
 						.truncationMode(.tail)
@@ -93,25 +97,25 @@ struct MicroSidebarRow: View {
 
 			if let num = action.shortcutNumber {
 				Text("⌘\(num)")
-					.font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-					.padding(.horizontal, 5)
-					.padding(.vertical, 2)
+					.font(.system(size: 10.5 * uiScale, weight: .semibold, design: .monospaced))
+					.padding(.horizontal, 5 * uiScale)
+					.padding(.vertical, 2 * uiScale)
 					.background(Color.primary.opacity(0.08))
-					.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+					.clipShape(RoundedRectangle(cornerRadius: 4 * uiScale, style: .continuous))
 			} else if let hint = action.shortcutHint {
 				Text(hint)
-					.font(.system(size: 10.5, weight: .medium))
+					.font(.system(size: 10.5 * uiScale, weight: .medium))
 					.foregroundStyle(.secondary)
 			}
 		}
-		.padding(.horizontal, 8)
-		.padding(.vertical, 5)
+		.padding(.horizontal, 8 * uiScale)
+		.padding(.vertical, 5 * uiScale)
 		.background(
-			RoundedRectangle(cornerRadius: 7, style: .continuous)
+			RoundedRectangle(cornerRadius: 7 * uiScale, style: .continuous)
 				.fill(isFocused ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.03))
 		)
 		.overlay(
-			RoundedRectangle(cornerRadius: 7, style: .continuous)
+			RoundedRectangle(cornerRadius: 7 * uiScale, style: .continuous)
 				.strokeBorder(isFocused ? Color.accentColor.opacity(0.6) : Color.clear, lineWidth: 1)
 		)
 	}

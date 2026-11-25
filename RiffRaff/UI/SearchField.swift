@@ -59,6 +59,7 @@ final class KeyInterceptingNSTextField: NSTextField {
 struct SearchField: NSViewRepresentable {
 	@Binding var text: String
 	let placeholder: String
+	var scale: CGFloat = 1.0
 	let handlers: SearchFieldKeyHandlers
 
 	func makeCoordinator() -> Coordinator {
@@ -71,7 +72,7 @@ struct SearchField: NSViewRepresentable {
 		field.isBezeled = false
 		field.drawsBackground = false
 		field.focusRingType = .none
-		field.font = .systemFont(ofSize: 21, weight: .regular)
+		field.font = .systemFont(ofSize: 21 * scale, weight: .regular)
 		field.textColor = .labelColor
 		field.placeholderString = placeholder
 		field.cell?.sendsActionOnEndEditing = false
@@ -87,6 +88,10 @@ struct SearchField: NSViewRepresentable {
 	func updateNSView(_ nsView: KeyInterceptingNSTextField, context: Context) {
 		context.coordinator.handlers = handlers
 		nsView.keyHandlers = handlers
+		let targetFont = NSFont.systemFont(ofSize: 21 * scale, weight: .regular)
+		if nsView.font?.pointSize != targetFont.pointSize {
+			nsView.font = targetFont
+		}
 		if nsView.stringValue != text {
 			nsView.stringValue = text
 			if let editor = nsView.currentEditor() {

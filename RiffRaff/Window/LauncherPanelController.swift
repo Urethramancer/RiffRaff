@@ -10,30 +10,39 @@ final class LauncherPanel: NSPanel {
 /// Manages presentation, positioning, sizing, and focus restoration for the launcher panel.
 final class LauncherPanelController: NSObject, NSWindowDelegate {
 	let panel: LauncherPanel
-	private let hostingView: NSHostingView<LauncherView>
+	private let hostingView: NSHostingView<AnyView>
 	private let commandRunner: CommandRunnerService
+	private let configStore: ConfigStore
 	private let onShow: () -> Void
 	private let onHide: () -> Void
 
 	private var previousApp: NSRunningApplication?
 	private var currentWidth: CGFloat = 620
 	private var currentHeight: CGFloat = 64
+	private var lastHasResults: Bool = false
+	private var lastDrawerVisible: Bool = false
 
 	var isVisible: Bool {
 		panel.isVisible
 	}
 
-	init(
-		rootView: LauncherView,
+	init<Content: View>(
+		rootView: Content,
 		commandRunner: CommandRunnerService,
+		configStore: ConfigStore,
 		onShow: @escaping () -> Void,
 		onHide: @escaping () -> Void
 	) {
 		self.commandRunner = commandRunner
+		self.configStore = configStore
 		self.onShow = onShow
 		self.onHide = onHide
 
-		let initialRect = NSRect(x: 0, y: 0, width: 620, height: 64)
+		let scale = configStore.config.uiScaleFactor
+		currentWidth = 620 * scale
+		currentHeight = 64 * scale
+
+		let initialRect = NSRect(x: 0, y: 0, width: currentWidth, height: currentHeight)
 		let panel = LauncherPanel(
 			contentRect: initialRect,
 			styleMask: [.borderless, .nonactivatingPanel],
@@ -48,7 +57,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 		panel.hidesOnDeactivate = false
 		panel.isMovableByWindowBackground = true
 
-		let hostingView = NSHostingView(rootView: rootView)
+		let hostingView = NSHostingView(rootView: AnyView(rootView))
 		hostingView.frame = initialRect
 		hostingView.autoresizingMask = [.width, .height]
 		panel.contentView = hostingView
@@ -90,14 +99,27 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 		previousApp = nil
 	}
 
+	func refreshSize() {
+		updateSize(hasResults: lastHasResults, drawerVisible: lastDrawerVisible)
+	}
+
 	func updateSize(hasResults: Bool, drawerVisible: Bool) {
-		let targetWidth: CGFloat = hasResults ? 720 : 620
-		var targetHeight: CGFloat = 64
+		lastHasResults = hasResults
+		lastDrawerVisible = drawerVisible
+
+		let scale = configStore.config.uiScaleFactor
+		var targetWidth: CGFloat = (hasResults ? 720 : 620) * scale
+		var targetHeight: CGFloat = 64 * scale
 		if hasResults {
-			targetHeight = 420
+			targetHeight = 420 * scale
 		}
 		if drawerVisible {
-			targetHeight = max(targetHeight, 240) + 180
+			targetHeight = max(targetHeight, 240 * scale) + (180 * scale)
+		}
+
+		if let visible = (panel.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+			targetWidth = min(targetWidth, visible.width * 0.94)
+			targetHeight = min(targetHeight, visible.height * 0.90)
 		}
 
 		guard abs(currentWidth - targetWidth) > 0.5 || abs(currentHeight - targetHeight) > 0.5 else {

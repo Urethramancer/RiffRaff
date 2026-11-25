@@ -19,6 +19,10 @@ struct LauncherView: View {
 	@State private var sidebarActions: [MicroSidebarAction] = []
 	@State private var lastQuery: String = ""
 
+	private var scale: CGFloat {
+		configStore.config.uiScaleFactor
+	}
+
 	private var selectedItem: LauncherItem? {
 		guard queryRouter.results.indices.contains(selectedResultIndex) else { return nil }
 		return queryRouter.results[selectedResultIndex]
@@ -34,13 +38,14 @@ struct LauncherView: View {
 
 				HStack(spacing: 0) {
 					resultsList
-						.frame(width: 390)
+						.frame(minWidth: 260, idealWidth: 390 * scale, maxWidth: .infinity)
+						.layoutPriority(1)
 
 					Divider()
 						.opacity(0.45)
 
 					microSidebar
-						.frame(width: 330)
+						.frame(width: 330 * scale)
 				}
 				.frame(maxHeight: .infinity)
 			}
@@ -50,13 +55,14 @@ struct LauncherView: View {
 					.opacity(0.45)
 
 				CommandOutputDrawerView(commandRunner: commandRunner)
-					.frame(height: 180)
+					.frame(height: 180 * scale)
 			}
 		}
+		.environment(\.uiScale, scale)
 		.background(.ultraThickMaterial)
-		.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: 14 * scale, style: .continuous))
 		.overlay(
-			RoundedRectangle(cornerRadius: 14, style: .continuous)
+			RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
 				.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
 		)
 		.onChange(of: queryRouter.results) { _, newResults in
@@ -88,58 +94,59 @@ struct LauncherView: View {
 	}
 
 	private var searchBar: some View {
-		HStack(spacing: 10) {
+		HStack(spacing: 10 * scale) {
 			Group {
 				if queryRouter.isSearchingSpotlight {
 					ProgressView()
 						.controlSize(.small)
 				} else {
 					Image(systemName: queryRouter.mode.badgeTitle == nil ? "magnifyingglass" : "bolt.fill")
-						.font(.system(size: 17, weight: .medium))
+						.font(.system(size: 17 * scale, weight: .medium))
 						.foregroundStyle(.secondary)
 				}
 			}
-			.frame(width: 22, height: 22)
+			.frame(width: 22 * scale, height: 22 * scale)
 
 			if let badge = queryRouter.mode.badgeTitle {
 				Text(badge)
-					.font(.system(size: 12, weight: .semibold, design: .rounded))
-					.padding(.horizontal, 8)
-					.padding(.vertical, 3)
+					.font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
+					.padding(.horizontal, 8 * scale)
+					.padding(.vertical, 3 * scale)
 					.background(Color.accentColor.opacity(0.18))
 					.foregroundStyle(Color.accentColor)
-					.clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+					.clipShape(RoundedRectangle(cornerRadius: 6 * scale, style: .continuous))
 			}
 
 			SearchField(
 				text: $queryRouter.query,
 				placeholder: "Launch apps, files, !shell, @help, or ~/ path…",
+				scale: scale,
 				handlers: makeKeyHandlers()
 			)
-			.frame(height: 30)
+			.frame(height: 30 * scale)
 
 			if queryRouter.showExcludedItems {
 				Text("Hidden Paths (⌘.)")
-					.font(.system(size: 11, weight: .semibold))
+					.font(.system(size: 11 * scale, weight: .semibold))
 					.foregroundStyle(.orange)
-					.padding(.horizontal, 6)
-					.padding(.vertical, 3)
+					.padding(.horizontal, 6 * scale)
+					.padding(.vertical, 3 * scale)
 					.background(Color.orange.opacity(0.14))
-					.clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+					.clipShape(RoundedRectangle(cornerRadius: 5 * scale, style: .continuous))
 			}
 
 			if !queryRouter.results.isEmpty {
 				Text(isSidebarFocused ? "Sidebar  ← back" : "Tab / ⌘1–9")
-					.font(.system(size: 11, weight: .medium))
+					.font(.system(size: 11 * scale, weight: .medium))
 					.foregroundStyle(.tertiary)
-					.padding(.horizontal, 6)
-					.padding(.vertical, 3)
+					.padding(.horizontal, 6 * scale)
+					.padding(.vertical, 3 * scale)
 					.background(Color.primary.opacity(0.05))
-					.clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+					.clipShape(RoundedRectangle(cornerRadius: 5 * scale, style: .continuous))
 			}
 		}
-		.padding(.horizontal, 16)
-		.frame(height: 62)
+		.padding(.horizontal, 16 * scale)
+		.frame(height: 62 * scale)
 	}
 
 	private var resultsList: some View {
@@ -181,24 +188,24 @@ struct LauncherView: View {
 
 	private var microSidebar: some View {
 		ScrollView {
-			VStack(alignment: .leading, spacing: 10) {
+			VStack(alignment: .leading, spacing: 10 * scale) {
 				if let item = selectedItem {
-					HStack(spacing: 8) {
+					HStack(spacing: 8 * scale) {
 						Image(nsImage: item.icon)
 							.resizable()
-							.frame(width: 24, height: 24)
+							.frame(width: 24 * scale, height: 24 * scale)
 						VStack(alignment: .leading, spacing: 1) {
 							Text(item.title)
-								.font(.system(size: 12, weight: .semibold))
+								.font(.system(size: 12 * scale, weight: .semibold))
 								.lineLimit(1)
 							Text(item.subtitle)
-								.font(.system(size: 10))
+								.font(.system(size: 10 * scale))
 								.foregroundStyle(.secondary)
 								.lineLimit(1)
 								.truncationMode(.middle)
 						}
 					}
-					.padding(.horizontal, 4)
+					.padding(.horizontal, 4 * scale)
 
 					if item.kind == .directory, let summary = directorySummary.currentSummary {
 						DirectorySummaryCard(summary: summary)
@@ -206,12 +213,12 @@ struct LauncherView: View {
 
 					let grouped = groupedSidebarActions()
 					ForEach(grouped, id: \.section) { group in
-						VStack(alignment: .leading, spacing: 3) {
+						VStack(alignment: .leading, spacing: 3 * scale) {
 							Text(group.section.rawValue.uppercased())
-								.font(.system(size: 9.5, weight: .semibold))
+								.font(.system(size: 9.5 * scale, weight: .semibold))
 								.foregroundStyle(.secondary)
-								.padding(.horizontal, 6)
-								.padding(.top, 2)
+								.padding(.horizontal, 6 * scale)
+								.padding(.top, 2 * scale)
 
 							ForEach(group.items, id: \.action.id) { entry in
 								MicroSidebarRow(

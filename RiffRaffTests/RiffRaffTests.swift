@@ -364,6 +364,19 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertFalse(decoded.useCustomCommandPath)
 		XCTAssertFalse(decoded.customCommandPathDirectories.isEmpty)
 		XCTAssertEqual(decoded.shellWorkingDirectory, "~")
+		XCTAssertEqual(decoded.uiScalePercent, 100)
+	}
+
+	func testUIScaleClampingAndFactor() {
+		XCTAssertEqual(RiffRaffConfig.supportedUIScalePercents, [100, 125, 150, 175, 200, 225, 250])
+		XCTAssertEqual(RiffRaffConfig.clampedUIScalePercent(50), 100)
+		XCTAssertEqual(RiffRaffConfig.clampedUIScalePercent(125), 125)
+		XCTAssertEqual(RiffRaffConfig.clampedUIScalePercent(140), 150)
+		XCTAssertEqual(RiffRaffConfig.clampedUIScalePercent(300), 250)
+
+		var config = RiffRaffConfig.defaultConfig
+		config.uiScalePercent = 175
+		XCTAssertEqual(config.uiScaleFactor, 1.75, accuracy: 0.001)
 	}
 
 	func testShellAndInternalQueryModeClassification() {
