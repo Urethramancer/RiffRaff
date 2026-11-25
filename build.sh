@@ -16,8 +16,6 @@ xcodebuild \
 	-project RiffRaff.xcodeproj \
 	-scheme RiffRaff \
 	-configuration "$CONFIG" \
-	MARKETING_VERSION="$VERSION" \
-	CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
 	build
 
 BUILT_DIR="$(xcodebuild -project RiffRaff.xcodeproj -scheme RiffRaff -configuration "$CONFIG" -showBuildSettings | awk -F ' = ' '/TARGET_BUILD_DIR = / { print $2; exit }')"

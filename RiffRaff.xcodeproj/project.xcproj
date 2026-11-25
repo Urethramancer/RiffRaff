@@ -29,6 +29,21 @@
       "product": "Products/RiffRaff.app",
       "product-type": "application",
       "build-phases": [
+        {
+          "kind": "script",
+          "name": "Generate Git version",
+          "input-paths": [
+            "$(SRCROOT)/Scripts/git-version.sh",
+            "$(SRCROOT)/RiffRaff-Info.plist",
+            "$(SRCROOT)/.git",
+          ],
+          "output-paths": [
+            "$(DERIVED_FILE_DIR)/GitVersion.plist",
+          ],
+          "run-on-every-build": true,
+          "shell": "/bin/sh",
+          "script": "/bin/sh \"${SRCROOT}/Scripts/git-version.sh\" \"${SRCROOT}\" \"${SCRIPT_OUTPUT_FILE_0}\" \"${SRCROOT}/RiffRaff-Info.plist\"",
+        },
         "compile-sources",
         "frameworks",
         "resources",
@@ -36,7 +51,6 @@
       "build-settings": {
         "CLANG_CXX_LANGUAGE_STANDARD": "c++23",
         "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "ZWL2A2VN43",
         "ENABLE_APP_SANDBOX": "NO",
         "ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER": "readwrite",
@@ -57,7 +71,8 @@
         "ENABLE_RESOURCE_ACCESS_USB": "NO",
         "ENABLE_USER_SELECTED_FILES": "readwrite",
         "GCC_C_LANGUAGE_STANDARD": "c23",
-        "GENERATE_INFOPLIST_FILE": "YES",
+        "GENERATE_INFOPLIST_FILE": "NO",
+        "INFOPLIST_FILE": "$(DERIVED_FILE_DIR)/GitVersion.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "Riff-Raff",
         "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.productivity",
         "INFOPLIST_KEY_LSUIElement": "YES",
@@ -81,7 +96,6 @@
         "LD_WARN_UNUSED_DYLIBS": "YES",
         "LINKER_DISPLAYS_MANGLED_NAMES": "YES",
         "MACOSX_DEPLOYMENT_TARGET": "26.0",
-        "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "net.grimdork.RiffRaff",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "REGISTER_APP_GROUPS": "YES",
@@ -94,6 +108,7 @@
         "SWIFT_EMIT_LOC_STRINGS": "YES",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
+        "USE_RECURSIVE_SCRIPT_INPUTS_IN_SCRIPT_PHASES": "YES",
       },
     },
     {
