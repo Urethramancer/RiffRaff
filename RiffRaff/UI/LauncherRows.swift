@@ -5,6 +5,8 @@ struct LauncherResultRow: View {
 	let item: LauncherItem
 	let isSelected: Bool
 	let isDimmed: Bool
+	var isRunning: Bool = false
+	var launchedByRiffRaff: Bool = false
 
 	var body: some View {
 		HStack(spacing: 10) {
@@ -13,9 +15,28 @@ struct LauncherResultRow: View {
 				.frame(width: 28, height: 28)
 
 			VStack(alignment: .leading, spacing: 2) {
-				Text(item.title)
-					.font(.system(size: 13.5, weight: .medium))
-					.lineLimit(1)
+				HStack(spacing: 6) {
+					Text(item.title)
+						.font(.system(size: 13.5, weight: .medium))
+						.lineLimit(1)
+
+					if isRunning {
+						Circle()
+							.fill(Color.green)
+							.frame(width: 6, height: 6)
+							.help(launchedByRiffRaff ? "Running (launched by Riff-Raff)" : "Running")
+					}
+
+					if item.isExcluded {
+						Text("Excluded")
+							.font(.system(size: 9.5, weight: .semibold))
+							.padding(.horizontal, 5)
+							.padding(.vertical, 1)
+							.background(Color.orange.opacity(0.18))
+							.foregroundStyle(.orange)
+							.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+					}
+				}
 				Text(item.subtitle)
 					.font(.system(size: 11))
 					.foregroundStyle(isSelected && !isDimmed ? AnyShapeStyle(.primary.opacity(0.75)) : AnyShapeStyle(.secondary))

@@ -2,16 +2,29 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Tabbed settings interface for hotkey, keywords, directory commands, and configuration file management.
+/// Tabbed settings interface for hotkey, search, keywords, commands, workflows, and configuration management.
 struct SettingsView: View {
 	@Bindable var configStore: ConfigStore
 	let hotKeyManager: HotKeyManager
+	var onSearchConfigChanged: () -> Void = {}
 
 	var body: some View {
 		TabView {
-			GeneralSettingsTab(configStore: configStore, hotKeyManager: hotKeyManager)
+			GeneralSettingsTab(
+				configStore: configStore,
+				hotKeyManager: hotKeyManager,
+				onSearchConfigChanged: onSearchConfigChanged
+			)
 				.tabItem {
 					Label("General", systemImage: "gearshape")
+				}
+
+			SearchSettingsTab(
+				configStore: configStore,
+				onSearchConfigChanged: onSearchConfigChanged
+			)
+				.tabItem {
+					Label("Search", systemImage: "magnifyingglass")
 				}
 
 			KeywordsSettingsTab(configStore: configStore)
@@ -23,15 +36,21 @@ struct SettingsView: View {
 				.tabItem {
 					Label("Commands", systemImage: "terminal")
 				}
+
+			WorkflowsSettingsTab(configStore: configStore)
+				.tabItem {
+					Label("Workflows", systemImage: "flowchart")
+				}
 		}
 		.padding(16)
-		.frame(minWidth: 620, minHeight: 440)
+		.frame(minWidth: 680, minHeight: 480)
 	}
 }
 
 private struct GeneralSettingsTab: View {
 	@Bindable var configStore: ConfigStore
 	let hotKeyManager: HotKeyManager
+	let onSearchConfigChanged: () -> Void
 
 	@State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
 	@State private var loginStatusMessage: String?
@@ -95,6 +114,7 @@ private struct GeneralSettingsTab: View {
 					Button("Reload from Disk") {
 						configStore.load()
 						hotKeyManager.register(configStore.config.hotKey)
+						onSearchConfigChanged()
 					}
 					Spacer()
 					Button("Reset to Defaults", role: .destructive) {

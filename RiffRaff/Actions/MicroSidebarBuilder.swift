@@ -7,6 +7,9 @@ struct MicroSidebarBuilder {
 	private let alternativeApps: AlternativeAppsService
 	private let commandRunner: CommandRunnerService
 	private let usageTracker: UsageTracker
+	private let processTracker: LaunchedProcessTracker?
+	private let clipboardHistory: ClipboardHistoryService?
+	private let workflowRunner: WorkflowRunnerService?
 	private let onOpenSettings: () -> Void
 	private let onReloadConfig: () -> Void
 
@@ -15,6 +18,9 @@ struct MicroSidebarBuilder {
 		alternativeApps: AlternativeAppsService,
 		commandRunner: CommandRunnerService,
 		usageTracker: UsageTracker,
+		processTracker: LaunchedProcessTracker? = nil,
+		clipboardHistory: ClipboardHistoryService? = nil,
+		workflowRunner: WorkflowRunnerService? = nil,
 		onOpenSettings: @escaping () -> Void = {},
 		onReloadConfig: @escaping () -> Void = {}
 	) {
@@ -22,6 +28,9 @@ struct MicroSidebarBuilder {
 		self.alternativeApps = alternativeApps
 		self.commandRunner = commandRunner
 		self.usageTracker = usageTracker
+		self.processTracker = processTracker
+		self.clipboardHistory = clipboardHistory
+		self.workflowRunner = workflowRunner
 		self.onOpenSettings = onOpenSettings
 		self.onReloadConfig = onReloadConfig
 	}
@@ -52,10 +61,76 @@ struct MicroSidebarBuilder {
 				)
 				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
 				rawActions.append(copyPathAction(for: url))
+
+				if let runningApp = processTracker?.runningApplication(forAppURL: url) {
+					rawActions.append(
+						MicroSidebarAction(
+							id: "app-hide:\(url.path)",
+							title: "Hide \(item.title)",
+							subtitle: "Running",
+							icon: symbolIcon("eye.slash"),
+							shortcutNumber: nil,
+							shortcutHint: nil,
+							section: .actions
+						) {
+							runningApp.hide()
+							dismissPanel()
+						}
+					)
+					rawActions.append(
+						MicroSidebarAction(
+							id: "app-quit:\(url.path)",
+							title: "Quit \(item.title)",
+							subtitle: "Terminate gracefully",
+							icon: symbolIcon("xmark.circle"),
+							shortcutNumber: nil,
+							shortcutHint: nil,
+							section: .actions
+						) {
+							runningApp.terminate()
+							dismissPanel()
+						}
+					)
+					rawActions.append(
+						MicroSidebarAction(
+							id: "app-force-quit:\(url.path)",
+							title: "Force Quit \(item.title)",
+							subtitle: "SIGKILL",
+							icon: symbolIcon("exclamationmark.octagon"),
+							shortcutNumber: nil,
+							shortcutHint: nil,
+							section: .actions
+						) {
+							runningApp.forceTerminate()
+							dismissPanel()
+						}
+					)
+				}
 			}
 
 		case .file:
 			if let url = item.url {
+				let matchingWorkflows = configStore.config.workflows.filter { $0.matchesFile(at: url) }
+				for workflow in matchingWorkflows {
+					rawActions.append(workflowSidebarAction(workflow, targetURL: url, dismissPanel: dismissPanel))
+				}
+
+				rawActions.append(
+					MicroSidebarAction(
+						id: "term-parent:\(url.path)",
+						title: "Open Parent in Terminal",
+						subtitle: "cd \(url.deletingLastPathComponent().lastPathComponent)",
+						icon: symbolIcon("terminal"),
+						shortcutNumber: nil,
+						shortcutHint: "⌘T",
+						section: .commands
+					) {
+						usageTracker.recordUse(for: url.path)
+						commandRunner.openInTerminal(directoryURL: url.deletingLastPathComponent())
+						dismissPanel()
+					}
+				)
+
 				let registered = alternativeApps.registeredApplications(for: url)
 				for app in registered.prefix(6) {
 					rawActions.append(
@@ -77,6 +152,7 @@ struct MicroSidebarBuilder {
 				rawActions.append(quickLookAction(for: url))
 				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
 				rawActions.append(copyPathAction(for: url))
+				rawActions.append(trashAction(for: url, dismissPanel: dismissPanel))
 			}
 
 		case .directory:
@@ -103,6 +179,11 @@ struct MicroSidebarBuilder {
 							}
 						}
 					)
+				}
+
+				let matchingWorkflows = configStore.config.workflows.filter { $0.matchesDirectory(at: url) }
+				for workflow in matchingWorkflows {
+					rawActions.append(workflowSidebarAction(workflow, targetURL: url, dismissPanel: dismissPanel))
 				}
 
 				rawActions.append(
@@ -140,8 +221,105 @@ struct MicroSidebarBuilder {
 					)
 				}
 
+				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
 				rawActions.append(copyPathAction(for: url))
+				rawActions.append(trashAction(for: url, dismissPanel: dismissPanel))
 			}
+
+		case .steamGame(let appID):
+			if let url = item.url {
+				rawActions.append(
+					MicroSidebarAction(
+						id: "steam-launch:\(appID)",
+						title: "Launch \(item.title)",
+						subtitle: "steam://rungameid/\(appID)",
+						icon: item.icon,
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						usageTracker.recordUse(for: url.absoluteString)
+						NSWorkspace.shared.open(url)
+						dismissPanel()
+					}
+				)
+			}
+
+		case .clipboardEntry(let entry):
+			rawActions.append(
+				MicroSidebarAction(
+					id: "copy:clip-\(entry.id.uuidString)",
+					title: "Copy to Clipboard",
+					subtitle: "\(entry.text.count) characters",
+					icon: symbolIcon("doc.on.clipboard"),
+					shortcutNumber: nil,
+					shortcutHint: "↩",
+					section: .actions
+				) {
+					clipboardHistory?.copyEntry(entry)
+					dismissPanel()
+				}
+			)
+			rawActions.append(
+				MicroSidebarAction(
+					id: "clip-delete:\(entry.id.uuidString)",
+					title: "Delete Entry",
+					subtitle: nil,
+					icon: symbolIcon("minus.circle"),
+					shortcutNumber: nil,
+					shortcutHint: nil,
+					section: .actions
+				) {
+					clipboardHistory?.removeEntry(entry.id)
+				}
+			)
+			rawActions.append(
+				MicroSidebarAction(
+					id: "clip-clear",
+					title: "Clear Clipboard History",
+					subtitle: nil,
+					icon: symbolIcon("trash"),
+					shortcutNumber: nil,
+					shortcutHint: nil,
+					section: .actions
+				) {
+					clipboardHistory?.clearHistory()
+				}
+			)
+
+		case .workflowAction(let rule, let argument):
+			rawActions.append(
+				MicroSidebarAction(
+					id: "wf-run:\(rule.id.uuidString)",
+					title: "Run \(rule.name)",
+					subtitle: "\(rule.steps.count) steps",
+					icon: symbolIcon("flowchart"),
+					shortcutNumber: nil,
+					shortcutHint: "↩",
+					section: .actions
+				) {
+					workflowRunner?.run(workflow: rule, targetURL: nil, queryArgument: argument)
+					let hasInAppShell = rule.steps.contains { $0.kind == .shellCommand && !$0.runInTerminal }
+					if !hasInAppShell {
+						dismissPanel()
+					}
+				}
+			)
+
+		case .runningCommand(let info):
+			rawActions.append(
+				MicroSidebarAction(
+					id: "cmd-stop:\(info.id.uuidString)",
+					title: "Stop Command",
+					subtitle: "PID \(info.pid)",
+					icon: symbolIcon("stop.circle"),
+					shortcutNumber: nil,
+					shortcutHint: "↩",
+					section: .actions
+				) {
+					processTracker?.terminateCommand(id: info.id)
+				}
+			)
 
 		case .keywordAction(let rule, let rawArgument, let expandedTarget):
 			rawActions.append(
@@ -291,6 +469,35 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
 					}
 				)
+			case .runningApps:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:running-apps",
+						title: "Show Running Apps",
+						subtitle: nil,
+						icon: symbolIcon("app.badge.checkmark"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						dismissPanel()
+					}
+				)
+			case .clearClipboardHistory:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:clear-clipboard",
+						title: "Clear Clipboard History",
+						subtitle: nil,
+						icon: symbolIcon("trash"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						clipboardHistory?.clearHistory()
+						dismissPanel()
+					}
+				)
 			}
 		}
 
@@ -323,6 +530,23 @@ struct MicroSidebarBuilder {
 				alternativeApps.open(url)
 				dismissPanel()
 			}
+		case .steamGame:
+			if let url = item.url {
+				usageTracker.recordUse(for: url.absoluteString)
+				NSWorkspace.shared.open(url)
+				dismissPanel()
+			}
+		case .clipboardEntry(let entry):
+			clipboardHistory?.copyEntry(entry)
+			dismissPanel()
+		case .workflowAction(let rule, let argument):
+			workflowRunner?.run(workflow: rule, targetURL: nil, queryArgument: argument)
+			let hasInAppShell = rule.steps.contains { $0.kind == .shellCommand && !$0.runInTerminal }
+			if !hasInAppShell {
+				dismissPanel()
+			}
+		case .runningCommand(let info):
+			processTracker?.terminateCommand(id: info.id)
 		case .keywordAction(let rule, let rawArgument, let expandedTarget):
 			executeKeyword(rule: rule, rawArgument: rawArgument, expandedTarget: expandedTarget, overrideBrowserID: nil)
 			if rule.actionKind != .shellCommand || rule.runInTerminal {
@@ -344,6 +568,11 @@ struct MicroSidebarBuilder {
 			case .sleepMac:
 				dismissPanel()
 				runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
+			case .runningApps:
+				dismissPanel()
+			case .clearClipboardHistory:
+				clipboardHistory?.clearHistory()
+				dismissPanel()
 			}
 		}
 	}
@@ -419,6 +648,48 @@ struct MicroSidebarBuilder {
 			section: .actions
 		) {
 			alternativeApps.previewQuickLook(url)
+		}
+	}
+
+	private func workflowSidebarAction(
+		_ workflow: WorkflowRule,
+		targetURL: URL,
+		dismissPanel: @escaping () -> Void
+	) -> MicroSidebarAction {
+		MicroSidebarAction(
+			id: "wf:\(workflow.id.uuidString):\(targetURL.path)",
+			title: workflow.name,
+			subtitle: "\(workflow.steps.count) step\(workflow.steps.count == 1 ? "" : "s")",
+			icon: symbolIcon("flowchart"),
+			shortcutNumber: nil,
+			shortcutHint: nil,
+			section: .commands
+		) {
+			usageTracker.recordUse(for: targetURL.path)
+			workflowRunner?.run(workflow: workflow, targetURL: targetURL)
+			let hasInAppShell = workflow.steps.contains { $0.kind == .shellCommand && !$0.runInTerminal }
+			if !hasInAppShell {
+				dismissPanel()
+			}
+		}
+	}
+
+	private func trashAction(for url: URL, dismissPanel: @escaping () -> Void) -> MicroSidebarAction {
+		MicroSidebarAction(
+			id: "trash:\(url.path)",
+			title: "Move to Trash",
+			subtitle: url.lastPathComponent,
+			icon: symbolIcon("trash"),
+			shortcutNumber: nil,
+			shortcutHint: nil,
+			section: .actions
+		) {
+			NSWorkspace.shared.recycle([url]) { _, error in
+				if let error {
+					NSLog("RiffRaff: failed to trash %@: %@", url.path, error.localizedDescription)
+				}
+			}
+			dismissPanel()
 		}
 	}
 

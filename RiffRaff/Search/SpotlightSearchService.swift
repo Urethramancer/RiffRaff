@@ -12,16 +12,21 @@ final class SpotlightSearchService {
 	}
 
 	private(set) var applications: [AppEntry] = []
+	private(set) var steamGames: [SteamGame] = []
 	private var activeFileQuery: NSMetadataQuery?
 	private var activeAppQuery: NSMetadataQuery?
 	private var fileObservers: [NSObjectProtocol] = []
 	private var appObservers: [NSObjectProtocol] = []
 
-	init(applicationDirectories: [String], scanSynchronously: Bool = false) {
+	init(applicationDirectories: [String], includeSteamGames: Bool = true, scanSynchronously: Bool = false) {
 		if scanSynchronously {
 			scanApplicationDirectories(applicationDirectories)
+			if includeSteamGames {
+				steamGames = SteamLibraryService.discoverGames()
+			}
 		} else {
 			scanApplicationDirectoriesAsync(applicationDirectories)
+			scanSteamGamesAsync(enabled: includeSteamGames)
 		}
 		startApplicationMetadataRefresh()
 	}
@@ -93,12 +98,38 @@ final class SpotlightSearchService {
 		return results
 	}
 
-	/// Matches cached applications using `FuzzyMatcher` + `UsageTracker`.
-	func searchApplications(query: String, usageTracker: UsageTracker, limit: Int) -> [LauncherItem] {
+	/// Scans Steam library manifests off the main thread.
+	func scanSteamGamesAsync(enabled: Bool) {
+		guard enabled else {
+			steamGames = []
+			return
+		}
+		Task { [weak self] in
+			let discovered = await Task.detached(priority: .utility) {
+				SteamLibraryService.discoverGames()
+			}.value
+			guard let self else { return }
+			self.steamGames = discovered
+		}
+	}
+
+	/// Matches cached applications and Steam games using `FuzzyMatcher` + `UsageTracker`.
+	func searchApplications(
+		query: String,
+		usageTracker: UsageTracker,
+		limit: Int,
+		excludedPatterns: [String] = [],
+		includeExcluded: Bool = false
+	) -> [LauncherItem] {
 		var matches: [LauncherItem] = []
 		matches.reserveCapacity(limit)
 
 		for app in applications {
+			let excluded = PathExclusionMatcher.matches(path: app.url.path, patterns: excludedPatterns)
+			if excluded && !includeExcluded {
+				continue
+			}
+
 			var bestScore = FuzzyMatcher.score(query: query, candidate: app.name)
 			for alias in app.aliases {
 				if let aliasScore = FuzzyMatcher.score(query: query, candidate: alias) {
@@ -110,7 +141,8 @@ final class SpotlightSearchService {
 			}
 			guard let baseScore = bestScore else { continue }
 			// Prioritise applications over general Spotlight files/directories
-			let totalScore = baseScore + 180.0 + usageTracker.scoreBonus(for: app.url.path)
+			let penalty = excluded ? -90.0 : 0.0
+			let totalScore = baseScore + 180.0 + usageTracker.scoreBonus(for: app.url.path) + penalty
 			matches.append(
 				LauncherItem(
 					id: "app:\(app.url.path)",
@@ -120,7 +152,38 @@ final class SpotlightSearchService {
 					url: app.url,
 					uti: UTType.applicationBundle.identifier,
 					score: totalScore,
-					icon: app.icon
+					icon: app.icon,
+					isExcluded: excluded
+				)
+			)
+		}
+
+		for game in steamGames {
+			let excluded = PathExclusionMatcher.matches(path: game.installDirURL.path, patterns: excludedPatterns)
+			if excluded && !includeExcluded {
+				continue
+			}
+			guard let baseScore = FuzzyMatcher.score(query: query, candidate: game.name) else { continue }
+			let icon: NSImage
+			if let appURL = game.appBundleURL {
+				icon = NSWorkspace.shared.icon(forFile: appURL.path)
+			} else {
+				icon = NSImage(systemSymbolName: "gamecontroller.fill", accessibilityDescription: nil) ?? NSImage()
+			}
+			icon.size = NSSize(width: 32, height: 32)
+			let launchKey = game.launchURL?.absoluteString ?? "steam:\(game.appID)"
+			let totalScore = baseScore + 165.0 + usageTracker.scoreBonus(for: launchKey) + (excluded ? -90.0 : 0.0)
+			matches.append(
+				LauncherItem(
+					id: "steam:\(game.appID)",
+					kind: .steamGame(appID: game.appID),
+					title: game.name,
+					subtitle: "Steam Game  •  \(game.installDirURL.lastPathComponent)",
+					url: game.launchURL,
+					uti: nil,
+					score: totalScore,
+					icon: icon,
+					isExcluded: excluded
 				)
 			)
 		}
@@ -137,6 +200,8 @@ final class SpotlightSearchService {
 		query: String,
 		usageTracker: UsageTracker,
 		limit: Int,
+		excludedPatterns: [String] = [],
+		includeExcluded: Bool = false,
 		completion: @escaping ([LauncherItem]) -> Void
 	) {
 		stopFileQuery()
@@ -162,7 +227,14 @@ final class SpotlightSearchService {
 		) { [weak self, weak mdQuery] _ in
 			guard let self, let mdQuery else { return }
 			mdQuery.disableUpdates()
-			let results = self.collectFileResults(from: mdQuery, query: trimmed, usageTracker: usageTracker, limit: limit)
+			let results = self.collectFileResults(
+				from: mdQuery,
+				query: trimmed,
+				usageTracker: usageTracker,
+				limit: limit,
+				excludedPatterns: excludedPatterns,
+				includeExcluded: includeExcluded
+			)
 			self.stopFileQuery()
 			completion(results)
 		}
@@ -247,7 +319,9 @@ final class SpotlightSearchService {
 		from mdQuery: NSMetadataQuery,
 		query: String,
 		usageTracker: UsageTracker,
-		limit: Int
+		limit: Int,
+		excludedPatterns: [String],
+		includeExcluded: Bool
 	) -> [LauncherItem] {
 		var items: [LauncherItem] = []
 		let maxInspect = min(mdQuery.resultCount, 120)
@@ -258,6 +332,11 @@ final class SpotlightSearchService {
 				continue
 			}
 			if shouldSkipSpotlightPath(path) {
+				continue
+			}
+
+			let excluded = PathExclusionMatcher.matches(path: path, patterns: excludedPatterns)
+			if excluded && !includeExcluded {
 				continue
 			}
 
@@ -272,7 +351,7 @@ final class SpotlightSearchService {
 			let isDirectory = (contentType == UTType.folder.identifier) || ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
 
 			// Slightly favour applications over general files when scores tie, while still surfacing exact file hits
-			let score = (fuzzy * 0.88) + usageTracker.scoreBonus(for: path)
+			let score = (fuzzy * 0.88) + usageTracker.scoreBonus(for: path) + (excluded ? -90.0 : 0.0)
 			let icon = NSWorkspace.shared.icon(forFile: path)
 			icon.size = NSSize(width: 32, height: 32)
 
@@ -285,7 +364,8 @@ final class SpotlightSearchService {
 					url: url,
 					uti: contentType,
 					score: score,
-					icon: icon
+					icon: icon,
+					isExcluded: excluded
 				)
 			)
 		}

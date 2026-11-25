@@ -197,4 +197,102 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertTrue(format.contains("*report*"))
 		XCTAssertTrue(format.contains("AND"))
 	}
+
+	func testClipboardHistoryDeduplicationLimitAndPrivacy() throws {
+		let fm = FileManager.default
+		let tempRoot = fm.temporaryDirectory.appendingPathComponent("RiffRaffClipTest-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: tempRoot) }
+
+		let clipURL = tempRoot.appendingPathComponent("clipboard.json")
+		let service = ClipboardHistoryService(historyFileURL: clipURL)
+		service.stopMonitoring()
+		service.configure(enabled: true, limit: 2)
+		service.stopMonitoring()
+
+		service.record(text: "first", sourceApp: "Notes")
+		service.record(text: "second", sourceApp: "Terminal")
+		service.record(text: "first", sourceApp: "Safari")
+		XCTAssertEqual(service.entries.map(\.text), ["first", "second"])
+
+		service.record(text: "third", sourceApp: "Xcode")
+		XCTAssertEqual(service.entries.map(\.text), ["third", "first"])
+
+		XCTAssertTrue(ClipboardHistoryService.shouldIgnore(pasteboardTypeIdentifiers: ["org.nspasteboard.ConcealedType"]))
+		XCTAssertTrue(ClipboardHistoryService.shouldIgnore(pasteboardTypeIdentifiers: ["org.nspasteboard.TransientType"]))
+		XCTAssertFalse(ClipboardHistoryService.shouldIgnore(pasteboardTypeIdentifiers: ["public.utf8-plain-text"]))
+	}
+
+	func testPathExclusionMatcher() {
+		let patterns = RiffRaffConfig.defaultExcludedPathPatterns
+		XCTAssertTrue(PathExclusionMatcher.matches(path: "/Users/test/Library/Developer/Xcode/DerivedData/App/Build/Products/Debug/App.app", patterns: patterns))
+		XCTAssertTrue(PathExclusionMatcher.matches(path: "/Users/test/src/Foo/Build/Products/Debug/Foo.app", patterns: patterns))
+		XCTAssertFalse(PathExclusionMatcher.matches(path: "/Applications/Visual Studio Code.app", patterns: patterns))
+	}
+
+	func testSteamLibraryVDFAndACFParsing() {
+		let vdf = """
+		"libraryfolders"
+		{
+			"0"
+			{
+				"path"		"/Users/test/Library/Application Support/Steam"
+			}
+			"1"
+			{
+				"path"		"/Volumes/GamesSSD/SteamLibrary"
+			}
+		}
+		"""
+		let paths = SteamLibraryService.parseLibraryFoldersVDF(vdf)
+		XCTAssertEqual(paths, [
+			"/Users/test/Library/Application Support/Steam",
+			"/Volumes/GamesSSD/SteamLibrary"
+		])
+
+		let acf = """
+		"AppState"
+		{
+			"appid"		"620"
+			"name"		"Portal 2"
+			"installdir"		"Portal 2"
+		}
+		"""
+		let parsed = SteamLibraryService.parseAppManifestACF(acf)
+		XCTAssertEqual(parsed?.appID, "620")
+		XCTAssertEqual(parsed?.name, "Portal 2")
+		XCTAssertEqual(parsed?.installDir, "Portal 2")
+	}
+
+	func testWorkflowPlaceholderSubstitution() {
+		let fileURL = URL(fileURLWithPath: "/Users/test/src/demo/main.swift")
+		let dirURL = URL(fileURLWithPath: "/Users/test/src/demo")
+		let expanded = WorkflowRunnerService.substitutePlaceholders(
+			"echo {name} in {dir} ({path}) prev={prev} arg={query}",
+			targetURL: fileURL,
+			directoryURL: dirURL,
+			queryArgument: "hello",
+			previousOutput: "42"
+		)
+		XCTAssertEqual(expanded, "echo main.swift in /Users/test/src/demo (/Users/test/src/demo/main.swift) prev=42 arg=hello")
+	}
+
+	func testLegacyConfigDecodingCompatibility() throws {
+		let legacyJSON = """
+		{
+			"hotKey": { "keyCode": 49, "modifiers": 2048 },
+			"maxResults": 10,
+			"applicationDirectories": ["/Applications"],
+			"keywords": [],
+			"directoryCommands": []
+		}
+		""".data(using: .utf8)!
+		let decoded = try JSONDecoder().decode(RiffRaffConfig.self, from: legacyJSON)
+		XCTAssertEqual(decoded.maxResults, 10)
+		XCTAssertTrue(decoded.clipboardHistoryEnabled)
+		XCTAssertEqual(decoded.clipboardKeyword, "cb")
+		XCTAssertTrue(decoded.includeSteamGames)
+		XCTAssertFalse(decoded.excludedPathPatterns.isEmpty)
+		XCTAssertTrue(decoded.workflows.isEmpty)
+	}
 }

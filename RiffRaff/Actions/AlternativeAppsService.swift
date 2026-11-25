@@ -18,6 +18,11 @@ struct RegisteredAppOption: Identifiable, Equatable {
 
 /// Discovers registered alternative openers and executes file/URL/app launches.
 final class AlternativeAppsService {
+	private let processTracker: LaunchedProcessTracker?
+
+	init(processTracker: LaunchedProcessTracker? = nil) {
+		self.processTracker = processTracker
+	}
 	/// Returns the default app followed by all alternative LaunchServices-registered apps for `targetURL`.
 	func registeredApplications(for targetURL: URL) -> [RegisteredAppOption] {
 		let workspace = NSWorkspace.shared
@@ -60,12 +65,16 @@ final class AlternativeAppsService {
 		config.arguments = arguments
 
 		if let appURL {
+			processTracker?.recordAppLaunch(url: appURL)
 			NSWorkspace.shared.open([targetURL], withApplicationAt: appURL, configuration: config) { _, error in
 				if let error {
 					NSLog("RiffRaff: failed to open %@ with %@: %@", targetURL.path, appURL.path, error.localizedDescription)
 				}
 			}
 		} else {
+			if targetURL.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
+				processTracker?.recordAppLaunch(url: targetURL)
+			}
 			NSWorkspace.shared.open(targetURL, configuration: config) { _, error in
 				if let error {
 					NSLog("RiffRaff: failed to open %@: %@", targetURL.path, error.localizedDescription)

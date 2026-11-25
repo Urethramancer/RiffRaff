@@ -8,6 +8,8 @@ enum UtilityAction: Equatable {
 	case reloadConfig
 	case sleepDisplay
 	case sleepMac
+	case runningApps
+	case clearClipboardHistory
 }
 
 /// Kind of item displayed in the launcher results list.
@@ -15,7 +17,11 @@ enum LauncherItemKind: Equatable {
 	case application
 	case file
 	case directory
+	case steamGame(appID: String)
+	case clipboardEntry(ClipboardEntry)
 	case keywordAction(rule: KeywordRule, rawArgument: String, expandedTarget: String)
+	case workflowAction(rule: WorkflowRule, argument: String)
+	case runningCommand(LaunchedCommandInfo)
 	case utility(UtilityAction)
 }
 
@@ -29,6 +35,29 @@ struct LauncherItem: Identifiable, Equatable {
 	let uti: String?
 	let score: Double
 	let icon: NSImage
+	let isExcluded: Bool
+
+	init(
+		id: String,
+		kind: LauncherItemKind,
+		title: String,
+		subtitle: String,
+		url: URL?,
+		uti: String?,
+		score: Double,
+		icon: NSImage,
+		isExcluded: Bool = false
+	) {
+		self.id = id
+		self.kind = kind
+		self.title = title
+		self.subtitle = subtitle
+		self.url = url
+		self.uti = uti
+		self.score = score
+		self.icon = icon
+		self.isExcluded = isExcluded
+	}
 
 	static func == (lhs: LauncherItem, rhs: LauncherItem) -> Bool {
 		lhs.id == rhs.id
@@ -38,6 +67,7 @@ struct LauncherItem: Identifiable, Equatable {
 			&& lhs.url == rhs.url
 			&& lhs.uti == rhs.uti
 			&& lhs.score == rhs.score
+			&& lhs.isExcluded == rhs.isExcluded
 	}
 }
 
@@ -45,6 +75,7 @@ struct LauncherItem: Identifiable, Equatable {
 enum QueryMode: Equatable {
 	case empty
 	case search
+	case clipboardHistory(filter: String)
 	case keyword(rule: KeywordRule, argument: String)
 	case path(directoryURL: URL, filterPrefix: String)
 
@@ -52,6 +83,8 @@ enum QueryMode: Equatable {
 		switch self {
 		case .empty, .search:
 			return nil
+		case .clipboardHistory:
+			return "Clipboard"
 		case .keyword(let rule, _):
 			return rule.keyword
 		case .path:

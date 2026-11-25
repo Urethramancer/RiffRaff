@@ -206,6 +206,117 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 	}
 }
 
+/// Action kind for a single step inside a multi-step workflow.
+nonisolated enum WorkflowStepKind: String, Codable, CaseIterable, Identifiable, Sendable {
+	case shellCommand = "shell_command"
+	case openURL = "open_url"
+	case launchApp = "launch_app"
+	case copyToClipboard = "copy_to_clipboard"
+	case revealInFinder = "reveal_in_finder"
+
+	var id: String { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .shellCommand: return "Run Shell Command"
+		case .openURL: return "Open URL"
+		case .launchApp: return "Launch App"
+		case .copyToClipboard: return "Copy to Clipboard"
+		case .revealInFinder: return "Reveal in Finder"
+		}
+	}
+}
+
+/// Single sequential step in a `WorkflowRule`.
+nonisolated struct WorkflowStep: Codable, Identifiable, Equatable, Sendable {
+	var id: UUID
+	var kind: WorkflowStepKind
+	var value: String
+	var runInTerminal: Bool
+
+	init(
+		id: UUID = UUID(),
+		kind: WorkflowStepKind = .shellCommand,
+		value: String = "",
+		runInTerminal: Bool = false
+	) {
+		self.id = id
+		self.kind = kind
+		self.value = value
+		self.runInTerminal = runInTerminal
+	}
+}
+
+/// Trigger context for a workflow.
+nonisolated enum WorkflowTriggerKind: String, Codable, CaseIterable, Identifiable, Sendable {
+	case keyword = "keyword"
+	case directory = "directory"
+	case file = "file"
+	case both = "both"
+
+	var id: String { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .keyword: return "Keyword"
+		case .directory: return "Folder Action"
+		case .file: return "File Action"
+		case .both: return "File & Folder"
+		}
+	}
+}
+
+/// Multi-step user-defined workflow triggered by keyword or file/folder selection.
+nonisolated struct WorkflowRule: Codable, Identifiable, Equatable, Sendable {
+	var id: UUID
+	var name: String
+	var triggerKind: WorkflowTriggerKind
+	var keyword: String
+	var markerFiles: [String]
+	var steps: [WorkflowStep]
+
+	init(
+		id: UUID = UUID(),
+		name: String,
+		triggerKind: WorkflowTriggerKind = .directory,
+		keyword: String = "",
+		markerFiles: [String] = [],
+		steps: [WorkflowStep] = []
+	) {
+		self.id = id
+		self.name = name
+		self.triggerKind = triggerKind
+		self.keyword = keyword
+		self.markerFiles = markerFiles
+		self.steps = steps
+	}
+
+	func matchesDirectory(at directoryURL: URL, fileManager: FileManager = .default) -> Bool {
+		guard triggerKind == .directory || triggerKind == .both else { return false }
+		guard !markerFiles.isEmpty else { return true }
+		return markerFiles.contains { marker in
+			fileManager.fileExists(atPath: directoryURL.appendingPathComponent(marker).path)
+		}
+	}
+
+	func matchesFile(at fileURL: URL) -> Bool {
+		guard triggerKind == .file || triggerKind == .both else { return false }
+		guard !markerFiles.isEmpty else { return true }
+		let fileName = fileURL.lastPathComponent.lowercased()
+		let ext = fileURL.pathExtension.lowercased()
+		return markerFiles.contains { marker in
+			let lower = marker.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+			if lower.hasPrefix("*.") {
+				return ext == String(lower.dropFirst(2))
+			}
+			if lower.hasPrefix(".") {
+				return ext == String(lower.dropFirst(1))
+			}
+			return fileName == lower
+		}
+	}
+}
+
 /// Root configuration persisted to Application Support.
 nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var hotKey: HotKeyShortcut
@@ -213,6 +324,61 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var applicationDirectories: [String]
 	var keywords: [KeywordRule]
 	var directoryCommands: [DirectoryCommandRule]
+	var clipboardHistoryEnabled: Bool
+	var clipboardHistoryLimit: Int
+	var clipboardKeyword: String
+	var includeSteamGames: Bool
+	var excludedPathPatterns: [String]
+	var workflows: [WorkflowRule]
+
+	init(
+		hotKey: HotKeyShortcut,
+		maxResults: Int,
+		applicationDirectories: [String],
+		keywords: [KeywordRule],
+		directoryCommands: [DirectoryCommandRule],
+		clipboardHistoryEnabled: Bool = true,
+		clipboardHistoryLimit: Int = 50,
+		clipboardKeyword: String = "cb",
+		includeSteamGames: Bool = true,
+		excludedPathPatterns: [String] = RiffRaffConfig.defaultExcludedPathPatterns,
+		workflows: [WorkflowRule] = []
+	) {
+		self.hotKey = hotKey
+		self.maxResults = maxResults
+		self.applicationDirectories = applicationDirectories
+		self.keywords = keywords
+		self.directoryCommands = directoryCommands
+		self.clipboardHistoryEnabled = clipboardHistoryEnabled
+		self.clipboardHistoryLimit = clipboardHistoryLimit
+		self.clipboardKeyword = clipboardKeyword
+		self.includeSteamGames = includeSteamGames
+		self.excludedPathPatterns = excludedPathPatterns
+		self.workflows = workflows
+	}
+
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		let defaults = RiffRaffConfig.defaultConfig
+		hotKey = try container.decodeIfPresent(HotKeyShortcut.self, forKey: .hotKey) ?? defaults.hotKey
+		maxResults = try container.decodeIfPresent(Int.self, forKey: .maxResults) ?? defaults.maxResults
+		applicationDirectories = try container.decodeIfPresent([String].self, forKey: .applicationDirectories) ?? defaults.applicationDirectories
+		keywords = try container.decodeIfPresent([KeywordRule].self, forKey: .keywords) ?? defaults.keywords
+		directoryCommands = try container.decodeIfPresent([DirectoryCommandRule].self, forKey: .directoryCommands) ?? defaults.directoryCommands
+		clipboardHistoryEnabled = try container.decodeIfPresent(Bool.self, forKey: .clipboardHistoryEnabled) ?? defaults.clipboardHistoryEnabled
+		clipboardHistoryLimit = try container.decodeIfPresent(Int.self, forKey: .clipboardHistoryLimit) ?? defaults.clipboardHistoryLimit
+		clipboardKeyword = try container.decodeIfPresent(String.self, forKey: .clipboardKeyword) ?? defaults.clipboardKeyword
+		includeSteamGames = try container.decodeIfPresent(Bool.self, forKey: .includeSteamGames) ?? defaults.includeSteamGames
+		excludedPathPatterns = try container.decodeIfPresent([String].self, forKey: .excludedPathPatterns) ?? defaults.excludedPathPatterns
+		workflows = try container.decodeIfPresent([WorkflowRule].self, forKey: .workflows) ?? defaults.workflows
+	}
+
+	static let defaultExcludedPathPatterns: [String] = [
+		"**/DerivedData/**",
+		"**/Build/Products/**",
+		"**/*.xcodeproj/**",
+		"**/*.xcworkspace/**"
+	]
 
 	static let defaultConfig = RiffRaffConfig(
 		hotKey: .defaultHotKey,

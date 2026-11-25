@@ -8,6 +8,7 @@ struct LauncherView: View {
 	let sidebarBuilder: MicroSidebarBuilder
 	let directorySummary: DirectorySummaryService
 	let commandRunner: CommandRunnerService
+	let processTracker: LaunchedProcessTracker
 	let onSizeChange: (Bool, Bool) -> Void
 	let onDismiss: (Bool) -> Void
 	let onOpenSettings: () -> Void
@@ -117,6 +118,16 @@ struct LauncherView: View {
 			)
 			.frame(height: 30)
 
+			if queryRouter.showExcludedItems {
+				Text("Hidden Paths (⌘.)")
+					.font(.system(size: 11, weight: .semibold))
+					.foregroundStyle(.orange)
+					.padding(.horizontal, 6)
+					.padding(.vertical, 3)
+					.background(Color.orange.opacity(0.14))
+					.clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+			}
+
 			if !queryRouter.results.isEmpty {
 				Text(isSidebarFocused ? "Sidebar  ← back" : "Tab / ⌘1–9")
 					.font(.system(size: 11, weight: .medium))
@@ -136,10 +147,14 @@ struct LauncherView: View {
 			ScrollView {
 				LazyVStack(spacing: 2) {
 					ForEach(Array(queryRouter.results.enumerated()), id: \.element.id) { index, item in
+						let runningApp = (item.kind == .application) ? item.url.flatMap { processTracker.runningApplication(forAppURL: $0) } : nil
+						let launchedHere = (item.kind == .application) ? (item.url.map { processTracker.wasLaunchedByRiffRaff(url: $0) } ?? false) : false
 						LauncherResultRow(
 							item: item,
 							isSelected: index == selectedResultIndex,
-							isDimmed: isSidebarFocused && index == selectedResultIndex
+							isDimmed: isSidebarFocused && index == selectedResultIndex,
+							isRunning: runningApp != nil,
+							launchedByRiffRaff: launchedHere
 						)
 						.id(item.id)
 						.contentShape(Rectangle())
@@ -348,6 +363,10 @@ struct LauncherView: View {
 					onOpenSettings()
 					return true
 				}
+				if key == "." {
+					queryRouter.showExcludedItems.toggle()
+					return true
+				}
 				guard let item = selectedItem else { return false }
 				switch key {
 				case "r":
@@ -363,6 +382,11 @@ struct LauncherView: View {
 				case "t":
 					if item.kind == .directory, let url = item.url {
 						commandRunner.openInTerminal(directoryURL: url)
+						onDismiss(false)
+						return true
+					}
+					if item.kind == .file, let url = item.url {
+						commandRunner.openInTerminal(directoryURL: url.deletingLastPathComponent())
 						onDismiss(false)
 						return true
 					}

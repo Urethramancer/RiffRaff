@@ -5,25 +5,37 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
 	let configStore = ConfigStore()
 	let usageTracker = UsageTracker()
-	let alternativeApps = AlternativeAppsService()
-	let commandRunner = CommandRunnerService()
+	let processTracker = LaunchedProcessTracker()
+	let clipboardHistory = ClipboardHistoryService()
+	private(set) lazy var alternativeApps = AlternativeAppsService(processTracker: processTracker)
+	private(set) lazy var commandRunner = CommandRunnerService(processTracker: processTracker)
+	private(set) lazy var workflowRunner = WorkflowRunnerService(
+		alternativeApps: alternativeApps,
+		commandRunner: commandRunner
+	)
 	let directorySummary = DirectorySummaryService()
 
 	private(set) lazy var spotlightService = SpotlightSearchService(
-		applicationDirectories: configStore.config.applicationDirectories
+		applicationDirectories: configStore.config.applicationDirectories,
+		includeSteamGames: configStore.config.includeSteamGames
 	)
 	private(set) lazy var pathBrowser = PathBrowserService(usageTracker: usageTracker)
 	private(set) lazy var queryRouter = QueryRouter(
 		configStore: configStore,
 		usageTracker: usageTracker,
 		spotlightService: spotlightService,
-		pathBrowser: pathBrowser
+		pathBrowser: pathBrowser,
+		clipboardHistory: clipboardHistory,
+		processTracker: processTracker
 	)
 	private(set) lazy var sidebarBuilder = MicroSidebarBuilder(
 		configStore: configStore,
 		alternativeApps: alternativeApps,
 		commandRunner: commandRunner,
 		usageTracker: usageTracker,
+		processTracker: processTracker,
+		clipboardHistory: clipboardHistory,
+		workflowRunner: workflowRunner,
 		onOpenSettings: { [weak self] in
 			self?.openSettingsFromMenu(nil)
 		},
@@ -40,6 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
 
+		clipboardHistory.configure(
+			enabled: configStore.config.clipboardHistoryEnabled,
+			limit: configStore.config.clipboardHistoryLimit
+		)
+
 		hotKeyManager.onTrigger = { [weak self] in
 			self?.panelController.toggle()
 		}
@@ -55,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			sidebarBuilder: sidebarBuilder,
 			directorySummary: directorySummary,
 			commandRunner: commandRunner,
+			processTracker: processTracker,
 			onSizeChange: { [weak self] hasResults, drawerVisible in
 				self?.panelController.updateSize(hasResults: hasResults, drawerVisible: drawerVisible)
 			},
@@ -93,7 +111,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			return
 		}
 
-		let view = SettingsView(configStore: configStore, hotKeyManager: hotKeyManager)
+		let view = SettingsView(
+			configStore: configStore,
+			hotKeyManager: hotKeyManager,
+			onSearchConfigChanged: { [weak self] in
+				guard let self else { return }
+				self.spotlightService.scanApplicationDirectoriesAsync(self.configStore.config.applicationDirectories)
+				self.spotlightService.scanSteamGamesAsync(enabled: self.configStore.config.includeSteamGames)
+				self.clipboardHistory.configure(
+					enabled: self.configStore.config.clipboardHistoryEnabled,
+					limit: self.configStore.config.clipboardHistoryLimit
+				)
+				self.queryRouter.refresh()
+			}
+		)
 		let hosting = NSHostingController(rootView: view)
 		let window = NSWindow(contentViewController: hosting)
 		window.title = "Riff-Raff Settings"
@@ -115,6 +146,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		configStore.load()
 		hotKeyManager.register(configStore.config.hotKey)
 		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories)
+		spotlightService.scanSteamGamesAsync(enabled: configStore.config.includeSteamGames)
+		clipboardHistory.configure(
+			enabled: configStore.config.clipboardHistoryEnabled,
+			limit: configStore.config.clipboardHistoryLimit
+		)
 		queryRouter.refresh()
 	}
 

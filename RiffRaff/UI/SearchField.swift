@@ -37,7 +37,7 @@ final class KeyInterceptingNSTextField: NSTextField {
 				}
 			}
 			let lower = chars.lowercased()
-			if lower == "r" || lower == "t" || lower == "y" || lower == "," {
+			if lower == "r" || lower == "t" || lower == "y" || lower == "," || lower == "." {
 				if keyHandlers?.onCommandKey(lower) == true {
 					return true
 				}

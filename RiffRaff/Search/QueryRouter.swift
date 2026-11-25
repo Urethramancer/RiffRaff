@@ -14,23 +14,36 @@ final class QueryRouter {
 	private(set) var mode: QueryMode = .empty
 	private(set) var results: [LauncherItem] = []
 	private(set) var isSearchingSpotlight: Bool = false
+	var showExcludedItems: Bool = false {
+		didSet {
+			if showExcludedItems != oldValue {
+				scheduleUpdate()
+			}
+		}
+	}
 
 	private let configStore: ConfigStore
 	private let usageTracker: UsageTracker
 	private let spotlightService: SpotlightSearchService
 	private let pathBrowser: PathBrowserService
+	private let clipboardHistory: ClipboardHistoryService?
+	private let processTracker: LaunchedProcessTracker?
 	private var spotlightDebounceTask: Task<Void, Never>?
 
 	init(
 		configStore: ConfigStore,
 		usageTracker: UsageTracker,
 		spotlightService: SpotlightSearchService,
-		pathBrowser: PathBrowserService
+		pathBrowser: PathBrowserService,
+		clipboardHistory: ClipboardHistoryService? = nil,
+		processTracker: LaunchedProcessTracker? = nil
 	) {
 		self.configStore = configStore
 		self.usageTracker = usageTracker
 		self.spotlightService = spotlightService
 		self.pathBrowser = pathBrowser
+		self.clipboardHistory = clipboardHistory
+		self.processTracker = processTracker
 	}
 
 	func refresh() {
@@ -41,11 +54,17 @@ final class QueryRouter {
 		spotlightDebounceTask?.cancel()
 		spotlightService.stopFileQuery()
 		isSearchingSpotlight = false
+		showExcludedItems = false
 		query = ""
 	}
 
 	/// Pure helper exposed for testing query mode classification.
-	static func classifyMode(query: String, keywords: [KeywordRule]) -> QueryMode {
+	static func classifyMode(
+		query: String,
+		keywords: [KeywordRule],
+		clipboardKeyword: String = "cb",
+		clipboardEnabled: Bool = true
+	) -> QueryMode {
 		let trimmedLeft = String(query.drop(while: { $0.isWhitespace }))
 		guard !trimmedLeft.isEmpty else { return .empty }
 
@@ -58,10 +77,18 @@ final class QueryRouter {
 			let token = String(trimmedLeft[..<spaceIdx])
 			let remainder = String(trimmedLeft[trimmedLeft.index(after: spaceIdx)...])
 				.trimmingCharacters(in: .whitespaces)
+			if clipboardEnabled, !clipboardKeyword.isEmpty,
+			   clipboardKeyword.caseInsensitiveCompare(token) == .orderedSame {
+				return .clipboardHistory(filter: remainder)
+			}
 			if let rule = keywords.first(where: { $0.keyword.caseInsensitiveCompare(token) == .orderedSame }) {
 				return .keyword(rule: rule, argument: remainder)
 			}
 		} else {
+			if clipboardEnabled, !clipboardKeyword.isEmpty,
+			   clipboardKeyword.caseInsensitiveCompare(trimmedLeft) == .orderedSame {
+				return .clipboardHistory(filter: "")
+			}
 			if let rule = keywords.first(where: { $0.keyword.caseInsensitiveCompare(trimmedLeft) == .orderedSame }) {
 				return .keyword(rule: rule, argument: "")
 			}
@@ -77,12 +104,20 @@ final class QueryRouter {
 
 		let currentQuery = query
 		let config = configStore.config
-		let classified = Self.classifyMode(query: currentQuery, keywords: config.keywords)
+		let classified = Self.classifyMode(
+			query: currentQuery,
+			keywords: config.keywords,
+			clipboardKeyword: config.clipboardKeyword,
+			clipboardEnabled: config.clipboardHistoryEnabled
+		)
 		mode = classified
 
 		switch classified {
 		case .empty:
 			results = []
+
+		case .clipboardHistory(let filter):
+			results = clipboardItems(filter: filter, limit: max(config.maxResults, 20))
 
 		case .path:
 			results = pathBrowser.browse(input: currentQuery, limit: max(config.maxResults, 24))
@@ -100,7 +135,9 @@ final class QueryRouter {
 				let appMatches = spotlightService.searchApplications(
 					query: trimmed,
 					usageTracker: usageTracker,
-					limit: max(4, config.maxResults - keywordItems.count)
+					limit: max(4, config.maxResults - keywordItems.count),
+					excludedPatterns: config.excludedPathPatterns,
+					includeExcluded: showExcludedItems
 				)
 				keywordItems.append(contentsOf: appMatches)
 			}
@@ -109,15 +146,20 @@ final class QueryRouter {
 		case .search:
 			let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 			let maxResults = config.maxResults
+			let includeExcluded = showExcludedItems
 			let appMatches = spotlightService.searchApplications(
 				query: trimmed,
 				usageTracker: usageTracker,
-				limit: maxResults
+				limit: maxResults,
+				excludedPatterns: config.excludedPathPatterns,
+				includeExcluded: includeExcluded
 			)
 			let keywordHints = matchingKeywordHints(query: trimmed, rules: config.keywords)
+			let workflowItems = matchingWorkflowItems(query: trimmed, workflows: config.workflows)
+			let commandItems = activeCommandItems(for: trimmed)
 			let immediate = mergeAndSort(
 				appMatches,
-				keywordHints + calculatorItems(for: trimmed) + utilityItems(for: trimmed),
+				keywordHints + workflowItems + commandItems + calculatorItems(for: trimmed) + utilityItems(for: trimmed),
 				limit: maxResults
 			)
 			results = immediate
@@ -130,7 +172,9 @@ final class QueryRouter {
 					self.spotlightService.searchSpotlightFiles(
 						query: trimmed,
 						usageTracker: self.usageTracker,
-						limit: maxResults
+						limit: maxResults,
+						excludedPatterns: config.excludedPathPatterns,
+						includeExcluded: includeExcluded
 					) { [weak self] fileMatches in
 						guard let self, self.query == currentQuery else { return }
 						self.isSearchingSpotlight = false
@@ -225,10 +269,110 @@ final class QueryRouter {
 		]
 	}
 
+	private func clipboardItems(filter: String, limit: Int) -> [LauncherItem] {
+		guard let clipboardHistory else { return [] }
+		let formatter = RelativeDateTimeFormatter()
+		formatter.unitsStyle = .abbreviated
+		let icon = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil) ?? NSImage()
+		icon.size = NSSize(width: 32, height: 32)
+		let now = Date()
+
+		let scored: [LauncherItem] = clipboardHistory.entries.enumerated().compactMap { index, entry in
+			let score: Double
+			if filter.isEmpty {
+				score = 1000.0 - Double(index)
+			} else if let fuzzy = FuzzyMatcher.score(query: filter, candidate: entry.text) {
+				score = fuzzy + max(0.0, 20.0 - Double(index))
+			} else {
+				return nil
+			}
+			let preview = entry.text
+				.replacingOccurrences(of: "\r\n", with: " ")
+				.replacingOccurrences(of: "\n", with: " ")
+				.trimmingCharacters(in: .whitespacesAndNewlines)
+			let source = entry.sourceApp ?? "Clipboard"
+			let age = formatter.localizedString(for: entry.copiedAt, relativeTo: now)
+			return LauncherItem(
+				id: "clip:\(entry.id.uuidString)",
+				kind: .clipboardEntry(entry),
+				title: preview,
+				subtitle: "\(source)  •  \(age)  •  \(entry.text.count) chars",
+				url: nil,
+				uti: nil,
+				score: score,
+				icon: icon
+			)
+		}
+
+		return Array(scored.sorted { $0.score > $1.score }.prefix(limit))
+	}
+
+	private func matchingWorkflowItems(query: String, workflows: [WorkflowRule]) -> [LauncherItem] {
+		let icon = NSImage(systemSymbolName: "flowchart", accessibilityDescription: nil) ?? NSImage()
+		icon.size = NSSize(width: 32, height: 32)
+
+		return workflows.compactMap { rule in
+			guard rule.triggerKind == .keyword else { return nil }
+			let kw = rule.keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+			var arg = ""
+			var score: Double?
+
+			if !kw.isEmpty {
+				if query.caseInsensitiveCompare(kw) == .orderedSame {
+					score = 1150.0
+				} else if query.lowercased().hasPrefix(kw.lowercased() + " ") {
+					arg = String(query.dropFirst(kw.count + 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+					score = 1180.0
+				}
+			}
+
+			if score == nil {
+				score = FuzzyMatcher.score(query: query, candidate: rule.name).map { $0 * 0.7 }
+			}
+			guard let finalScore = score else { return nil }
+
+			let stepSummary = "\(rule.steps.count) step\(rule.steps.count == 1 ? "" : "s")"
+			let subtitle = arg.isEmpty ? "Workflow (\(stepSummary))" : "\(stepSummary)  •  Arg: \(arg)"
+			return LauncherItem(
+				id: "wf:\(rule.id.uuidString):\(arg)",
+				kind: .workflowAction(rule: rule, argument: arg),
+				title: arg.isEmpty ? rule.name : "\(rule.name): \(arg)",
+				subtitle: subtitle,
+				url: nil,
+				uti: nil,
+				score: finalScore,
+				icon: icon
+			)
+		}
+	}
+
+	private func activeCommandItems(for query: String) -> [LauncherItem] {
+		guard let processTracker, !processTracker.activeCommands.isEmpty else { return [] }
+		let icon = NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: nil) ?? NSImage()
+		icon.size = NSSize(width: 32, height: 32)
+
+		return processTracker.activeCommands.compactMap { info in
+			let score = FuzzyMatcher.score(query: query, candidate: info.command)
+				?? FuzzyMatcher.score(query: query, candidate: "running")
+			guard let score else { return nil }
+			return LauncherItem(
+				id: "cmd-running:\(info.id.uuidString)",
+				kind: .runningCommand(info),
+				title: "Running: \(info.command)",
+				subtitle: "PID \(info.pid)  •  \(info.workingDirectory.lastPathComponent)  •  ↩ Stop",
+				url: info.workingDirectory,
+				uti: nil,
+				score: score + 110.0,
+				icon: icon
+			)
+		}
+	}
+
 	private func utilityItems(for query: String) -> [LauncherItem] {
 		let catalog: [(id: String, action: UtilityAction, title: String, subtitle: String, symbol: String, aliases: [String])] = [
 			("util:settings", .openSettings, "Riff-Raff Settings", "Configure hotkeys, keywords, and commands (⌘,)", "gearshape", ["settings", "preferences", "config"]),
 			("util:reload", .reloadConfig, "Reload Riff-Raff Config", "Re-read config.json and refresh application index", "arrow.clockwise", ["reload", "refresh"]),
+			("util:clear-clip", .clearClipboardHistory, "Clear Clipboard History", "Erase all saved clipboard history entries", "trash", ["clear clipboard", "empty clipboard"]),
 			("util:sleep-display", .sleepDisplay, "Sleep Display", "Turn off displays immediately", "display", ["sleep display", "screen off", "lock"]),
 			("util:sleep-mac", .sleepMac, "Sleep Mac", "Put this Mac to sleep", "moon.fill", ["sleep", "suspend"])
 		]

@@ -14,9 +14,15 @@ final class CommandRunnerService {
 	private(set) var duration: TimeInterval?
 
 	private var currentProcess: Process?
+	private var currentCommandID: UUID?
 	private var currentPipe: Pipe?
 	private var startTime: Date?
 	private let maxOutputCharacters = 200_000
+	private let processTracker: LaunchedProcessTracker?
+
+	init(processTracker: LaunchedProcessTracker? = nil) {
+		self.processTracker = processTracker
+	}
 
 	/// Returns directory commands matching `directoryURL` (marker matches first, universal rules after).
 	func matchingCommands(
@@ -55,7 +61,9 @@ final class CommandRunnerService {
 		process.standardInput = FileHandle.nullDevice
 		process.standardOutput = pipe
 		process.standardError = pipe
+		let commandID = UUID()
 		currentProcess = process
+		currentCommandID = commandID
 		currentPipe = pipe
 
 		let readHandle = pipe.fileHandleForReading
@@ -84,21 +92,40 @@ final class CommandRunnerService {
 				if let start = self.startTime {
 					self.duration = Date().timeIntervalSince(start)
 				}
+				self.processTracker?.unregisterCommand(id: commandID)
 				self.currentProcess = nil
+				self.currentCommandID = nil
 				self.currentPipe = nil
 			}
 		}
 
 		do {
 			try process.run()
+			processTracker?.registerRunningCommand(
+				id: commandID,
+				command: command,
+				workingDirectory: directoryURL,
+				process: process
+			)
 		} catch {
 			readHandle.readabilityHandler = nil
 			isRunning = false
 			exitCode = -1
 			outputText = "Failed to launch command: \(error.localizedDescription)\n"
 			currentProcess = nil
+			currentCommandID = nil
 			currentPipe = nil
 		}
+	}
+
+	func showCustomOutput(title: String, workingDirectory: URL?, output: String, exitCode: Int32, duration: TimeInterval) {
+		isDrawerVisible = true
+		isRunning = false
+		activeCommand = title
+		self.workingDirectory = workingDirectory
+		outputText = Self.sanitizeTerminalOutput(output)
+		self.exitCode = exitCode
+		self.duration = duration
 	}
 
 	func rerun() {
