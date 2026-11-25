@@ -1,0 +1,359 @@
+import AppKit
+import Foundation
+import UniformTypeIdentifiers
+
+/// Indexes installed applications and performs debounced Spotlight filetype queries.
+final class SpotlightSearchService {
+	struct AppEntry {
+		let url: URL
+		let name: String
+		let aliases: [String]
+		let icon: NSImage
+	}
+
+	private(set) var applications: [AppEntry] = []
+	private var activeFileQuery: NSMetadataQuery?
+	private var activeAppQuery: NSMetadataQuery?
+	private var fileObservers: [NSObjectProtocol] = []
+	private var appObservers: [NSObjectProtocol] = []
+
+	init(applicationDirectories: [String]) {
+		scanApplicationDirectories(applicationDirectories)
+		startApplicationMetadataRefresh()
+	}
+
+	deinit {
+		stopFileQuery()
+		stopAppQuery()
+	}
+
+	/// Synchronously scans standard application folders for immediate availability on startup.
+	func scanApplicationDirectories(_ directories: [String]) {
+		let fm = FileManager.default
+		var discovered: [URL: AppEntry] = [:]
+
+		for rawDir in directories {
+			let expanded = NSString(string: rawDir).expandingTildeInPath
+			let dirURL = URL(fileURLWithPath: expanded, isDirectory: true)
+			guard let enumerator = fm.enumerator(
+				at: dirURL,
+				includingPropertiesForKeys: [.isDirectoryKey],
+				options: [.skipsHiddenFiles, .skipsPackageDescendants]
+			) else {
+				continue
+			}
+
+			for case let itemURL as URL in enumerator {
+				if itemURL.pathExtension.lowercased() == "app" {
+					let standardized = itemURL.standardizedFileURL
+					if discovered[standardized] == nil {
+						discovered[standardized] = makeAppEntry(for: standardized)
+					}
+					enumerator.skipDescendants()
+				}
+			}
+		}
+
+		applications = discovered.values.sorted {
+			$0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+		}
+	}
+
+	/// Matches cached applications using `FuzzyMatcher` + `UsageTracker`.
+	func searchApplications(query: String, usageTracker: UsageTracker, limit: Int) -> [LauncherItem] {
+		var matches: [LauncherItem] = []
+		matches.reserveCapacity(limit)
+
+		for app in applications {
+			var bestScore = FuzzyMatcher.score(query: query, candidate: app.name)
+			for alias in app.aliases {
+				if let aliasScore = FuzzyMatcher.score(query: query, candidate: alias) {
+					let weighted = aliasScore * 0.94
+					if bestScore == nil || weighted > bestScore! {
+						bestScore = weighted
+					}
+				}
+			}
+			guard let baseScore = bestScore else { continue }
+			// Prioritise applications over general Spotlight files/directories
+			let totalScore = baseScore + 180.0 + usageTracker.scoreBonus(for: app.url.path)
+			matches.append(
+				LauncherItem(
+					id: "app:\(app.url.path)",
+					kind: .application,
+					title: app.name,
+					subtitle: app.url.path,
+					url: app.url,
+					uti: UTType.applicationBundle.identifier,
+					score: totalScore,
+					icon: app.icon
+				)
+			)
+		}
+
+		matches.sort { $0.score > $1.score }
+		if matches.count > limit {
+			return Array(matches.prefix(limit))
+		}
+		return matches
+	}
+
+	/// Performs an asynchronous Spotlight search for non-application files and directories.
+	func searchSpotlightFiles(
+		query: String,
+		usageTracker: UsageTracker,
+		limit: Int,
+		completion: @escaping ([LauncherItem]) -> Void
+	) {
+		stopFileQuery()
+
+		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard trimmed.count >= 2 else {
+			completion([])
+			return
+		}
+
+		let escaped = escapeSpotlightWildcards(trimmed)
+		let pattern = "*\(escaped)*"
+
+		let mdQuery = NSMetadataQuery()
+		mdQuery.searchScopes = [NSMetadataQueryUserHomeScope]
+		mdQuery.predicate = NSPredicate(
+			format: "(kMDItemDisplayName LIKE[cd] %@ OR kMDItemFSName LIKE[cd] %@) AND kMDItemContentTypeTree != %@",
+			pattern,
+			pattern,
+			UTType.applicationBundle.identifier
+		)
+		mdQuery.sortDescriptors = [
+			NSSortDescriptor(key: kMDItemLastUsedDate as String, ascending: false),
+			NSSortDescriptor(key: kMDItemFSContentChangeDate as String, ascending: false)
+		]
+
+		let finishObserver = NotificationCenter.default.addObserver(
+			forName: .NSMetadataQueryDidFinishGathering,
+			object: mdQuery,
+			queue: .main
+		) { [weak self, weak mdQuery] _ in
+			guard let self, let mdQuery else { return }
+			mdQuery.disableUpdates()
+			let results = self.collectFileResults(from: mdQuery, query: trimmed, usageTracker: usageTracker, limit: limit)
+			self.stopFileQuery()
+			completion(results)
+		}
+
+		fileObservers = [finishObserver]
+		activeFileQuery = mdQuery
+		mdQuery.start()
+	}
+
+	func stopFileQuery() {
+		activeFileQuery?.stop()
+		activeFileQuery = nil
+		for observer in fileObservers {
+			NotificationCenter.default.removeObserver(observer)
+		}
+		fileObservers.removeAll()
+	}
+
+	private func stopAppQuery() {
+		activeAppQuery?.stop()
+		activeAppQuery = nil
+		for observer in appObservers {
+			NotificationCenter.default.removeObserver(observer)
+		}
+		appObservers.removeAll()
+	}
+
+	private func startApplicationMetadataRefresh() {
+		let mdQuery = NSMetadataQuery()
+		mdQuery.searchScopes = [NSMetadataQueryLocalComputerScope]
+		mdQuery.predicate = NSPredicate(format: "kMDItemContentTypeTree == %@", UTType.applicationBundle.identifier)
+
+		let observer = NotificationCenter.default.addObserver(
+			forName: .NSMetadataQueryDidFinishGathering,
+			object: mdQuery,
+			queue: .main
+		) { [weak self, weak mdQuery] _ in
+			guard let self, let mdQuery else { return }
+			mdQuery.disableUpdates()
+			self.mergeApplications(from: mdQuery)
+			self.stopAppQuery()
+		}
+
+		appObservers = [observer]
+		activeAppQuery = mdQuery
+		mdQuery.start()
+	}
+
+	private func mergeApplications(from mdQuery: NSMetadataQuery) {
+		var byPath: [String: AppEntry] = Dictionary(
+			uniqueKeysWithValues: applications.map { ($0.url.path, $0) }
+		)
+
+		let count = mdQuery.resultCount
+		for idx in 0..<count {
+			guard let item = mdQuery.result(at: idx) as? NSMetadataItem,
+				  let path = item.value(forAttribute: kMDItemPath as String) as? String else {
+				continue
+			}
+			// Skip internal helper bundles nested inside another .app or Xcode developer directories unless top-level
+			if path.contains(".app/Contents/") || path.contains("/Library/Developer/CoreSimulator/") {
+				continue
+			}
+			let url = URL(fileURLWithPath: path).standardizedFileURL
+			let mdAliases = Self.extractMetadataAliases(from: item)
+			if let existing = byPath[url.path] {
+				if !mdAliases.isEmpty {
+					let merged = Self.deduplicateAliases(existing.aliases + mdAliases, primaryName: existing.name)
+					byPath[url.path] = AppEntry(url: existing.url, name: existing.name, aliases: merged, icon: existing.icon)
+				}
+			} else {
+				byPath[url.path] = makeAppEntry(for: url, extraAliases: mdAliases)
+			}
+		}
+
+		applications = byPath.values.sorted {
+			$0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+		}
+	}
+
+	private func collectFileResults(
+		from mdQuery: NSMetadataQuery,
+		query: String,
+		usageTracker: UsageTracker,
+		limit: Int
+	) -> [LauncherItem] {
+		var items: [LauncherItem] = []
+		let maxInspect = min(mdQuery.resultCount, 120)
+
+		for idx in 0..<maxInspect {
+			guard let mdItem = mdQuery.result(at: idx) as? NSMetadataItem,
+				  let path = mdItem.value(forAttribute: kMDItemPath as String) as? String else {
+				continue
+			}
+			if shouldSkipSpotlightPath(path) {
+				continue
+			}
+
+			let url = URL(fileURLWithPath: path)
+			let displayName = (mdItem.value(forAttribute: kMDItemDisplayName as String) as? String)
+				?? url.lastPathComponent
+			guard let fuzzy = FuzzyMatcher.score(query: query, candidate: displayName) else {
+				continue
+			}
+
+			let contentType = mdItem.value(forAttribute: kMDItemContentType as String) as? String
+			let isDirectory = (contentType == UTType.folder.identifier) || ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
+
+			// Slightly favour applications over general files when scores tie, while still surfacing exact file hits
+			let score = (fuzzy * 0.88) + usageTracker.scoreBonus(for: path)
+			let icon = NSWorkspace.shared.icon(forFile: path)
+			icon.size = NSSize(width: 32, height: 32)
+
+			items.append(
+				LauncherItem(
+					id: "file:\(path)",
+					kind: isDirectory ? .directory : .file,
+					title: displayName,
+					subtitle: abbreviateHome(path),
+					url: url,
+					uti: contentType,
+					score: score,
+					icon: icon
+				)
+			)
+		}
+
+		items.sort { $0.score > $1.score }
+		return Array(items.prefix(limit))
+	}
+
+	private func makeAppEntry(for url: URL, extraAliases: [String] = []) -> AppEntry {
+		let display = FileManager.default.displayName(atPath: url.path)
+			.replacingOccurrences(of: ".app", with: "")
+		let bundleAliases = Self.extractBundleAliases(infoDictionary: Bundle(url: url)?.infoDictionary)
+		let aliases = Self.deduplicateAliases(bundleAliases + extraAliases, primaryName: display)
+		let icon = NSWorkspace.shared.icon(forFile: url.path)
+		icon.size = NSSize(width: 32, height: 32)
+		return AppEntry(url: url, name: display, aliases: aliases, icon: icon)
+	}
+
+	nonisolated static func extractBundleAliases(infoDictionary: [String: Any]?) -> [String] {
+		guard let info = infoDictionary else { return [] }
+		var aliases: [String] = []
+
+		for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"] {
+			if let value = info[key] as? String, !value.isEmpty {
+				aliases.append(value)
+			}
+		}
+
+		if let bundleID = info["CFBundleIdentifier"] as? String,
+		   let lastComponent = bundleID.split(separator: ".").last {
+			aliases.append(String(lastComponent))
+		}
+
+		if let urlTypes = info["CFBundleURLTypes"] as? [[String: Any]] {
+			for entry in urlTypes {
+				if let schemes = entry["CFBundleURLSchemes"] as? [String] {
+					aliases.append(contentsOf: schemes)
+				}
+			}
+		}
+
+		return aliases
+	}
+
+	private static func extractMetadataAliases(from item: NSMetadataItem) -> [String] {
+		var aliases: [String] = []
+		if let altNames = item.value(forAttribute: "kMDItemAlternateNames") as? [String] {
+			aliases.append(contentsOf: altNames)
+		}
+		if let keywords = item.value(forAttribute: kMDItemKeywords as String) as? [String] {
+			aliases.append(contentsOf: keywords)
+		}
+		return aliases
+	}
+
+	private static func deduplicateAliases(_ raw: [String], primaryName: String) -> [String] {
+		var seen = Set<String>([primaryName.lowercased()])
+		var result: [String] = []
+		for candidate in raw {
+			let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard trimmed.count >= 2 else { continue }
+			let key = trimmed.lowercased()
+			if seen.insert(key).inserted {
+				result.append(trimmed)
+			}
+		}
+		return result
+	}
+
+	private func shouldSkipSpotlightPath(_ path: String) -> Bool {
+		let noisyFragments = [
+			"/Library/Caches/",
+			"/Library/Logs/",
+			"/Library/Saved Application State/",
+			"/Library/Application Support/CrashReporter/",
+			"/.git/",
+			"/node_modules/",
+			"/.build/"
+		]
+		return noisyFragments.contains { path.contains($0) }
+	}
+
+	private func escapeSpotlightWildcards(_ input: String) -> String {
+		input
+			.replacingOccurrences(of: "\\", with: "\\\\")
+			.replacingOccurrences(of: "*", with: "\\*")
+			.replacingOccurrences(of: "?", with: "\\?")
+	}
+
+	private func abbreviateHome(_ path: String) -> String {
+		let home = FileManager.default.homeDirectoryForCurrentUser.path
+		if path.hasPrefix(home) {
+			return "~" + path.dropFirst(home.count)
+		}
+		return path
+	}
+}

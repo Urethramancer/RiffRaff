@@ -1,0 +1,165 @@
+import AppKit
+import SwiftUI
+
+/// Callbacks for keyboard navigation and direct shortcuts intercepted by `SearchField`.
+struct SearchFieldKeyHandlers {
+	var onMoveUp: () -> Void
+	var onMoveDown: () -> Void
+	var onMoveLeft: () -> Bool
+	var onMoveRightAtEnd: () -> Bool
+	var onTab: () -> Bool
+	var onSubmit: () -> Void
+	var onCancel: () -> Void
+	var onCommandDigit: (Int) -> Bool
+	var onCommandUp: () -> Bool
+	var onCommandKey: (String) -> Bool
+}
+
+/// Custom `NSTextField` supporting `⌘1–⌘9` and key shortcuts without AppKit menu beeps.
+final class KeyInterceptingNSTextField: NSTextField {
+	var keyHandlers: SearchFieldKeyHandlers?
+
+	override func performKeyEquivalent(with event: NSEvent) -> Bool {
+		guard window?.isKeyWindow == true else {
+			return super.performKeyEquivalent(with: event)
+		}
+
+		let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+		if flags == .command, let chars = event.charactersIgnoringModifiers {
+			if let digit = Int(chars), (1...9).contains(digit) {
+				if keyHandlers?.onCommandDigit(digit) == true {
+					return true
+				}
+			}
+			if event.keyCode == 126 { // Up Arrow
+				if keyHandlers?.onCommandUp() == true {
+					return true
+				}
+			}
+			let lower = chars.lowercased()
+			if lower == "r" || lower == "t" || lower == "y" {
+				if keyHandlers?.onCommandKey(lower) == true {
+					return true
+				}
+			}
+			if lower == "c" {
+				// Preserve standard text copy if the user has an active selection inside the text field
+				let hasSelection = (currentEditor()?.selectedRange.length ?? 0) > 0
+				if !hasSelection, keyHandlers?.onCommandKey("c") == true {
+					return true
+				}
+			}
+		}
+
+		return super.performKeyEquivalent(with: event)
+	}
+}
+
+/// AppKit-backed search field providing zero-latency typing and deterministic key interception.
+struct SearchField: NSViewRepresentable {
+	@Binding var text: String
+	let placeholder: String
+	let handlers: SearchFieldKeyHandlers
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator(text: $text, handlers: handlers)
+	}
+
+	func makeNSView(context: Context) -> KeyInterceptingNSTextField {
+		let field = KeyInterceptingNSTextField()
+		field.isBordered = false
+		field.isBezeled = false
+		field.drawsBackground = false
+		field.focusRingType = .none
+		field.font = .systemFont(ofSize: 21, weight: .regular)
+		field.textColor = .labelColor
+		field.placeholderString = placeholder
+		field.cell?.sendsActionOnEndEditing = false
+		field.cell?.usesSingleLineMode = true
+		field.cell?.lineBreakMode = .byTruncatingHead
+		field.delegate = context.coordinator
+		field.keyHandlers = handlers
+
+		context.coordinator.observePanelShow(for: field)
+		return field
+	}
+
+	func updateNSView(_ nsView: KeyInterceptingNSTextField, context: Context) {
+		context.coordinator.handlers = handlers
+		nsView.keyHandlers = handlers
+		if nsView.stringValue != text {
+			nsView.stringValue = text
+			if let editor = nsView.currentEditor() {
+				editor.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+			}
+		}
+	}
+
+	final class Coordinator: NSObject, NSTextFieldDelegate {
+		@Binding var text: String
+		var handlers: SearchFieldKeyHandlers
+		private var showObserver: NSObjectProtocol?
+
+		init(text: Binding<String>, handlers: SearchFieldKeyHandlers) {
+			self._text = text
+			self.handlers = handlers
+		}
+
+		deinit {
+			if let showObserver {
+				NotificationCenter.default.removeObserver(showObserver)
+			}
+		}
+
+		func observePanelShow(for field: NSTextField) {
+			showObserver = NotificationCenter.default.addObserver(
+				forName: .riffRaffDidShowLauncher,
+				object: nil,
+				queue: .main
+			) { [weak field] _ in
+				guard let field, let window = field.window else { return }
+				window.makeFirstResponder(field)
+				if let editor = field.currentEditor() {
+					editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+				}
+			}
+		}
+
+		func controlTextDidChange(_ obj: Notification) {
+			guard let field = obj.object as? NSTextField else { return }
+			if text != field.stringValue {
+				text = field.stringValue
+			}
+		}
+
+		func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+			switch commandSelector {
+			case #selector(NSResponder.moveUp(_:)):
+				handlers.onMoveUp()
+				return true
+			case #selector(NSResponder.moveDown(_:)):
+				handlers.onMoveDown()
+				return true
+			case #selector(NSResponder.insertTab(_:)):
+				return handlers.onTab()
+			case #selector(NSResponder.insertNewline(_:)):
+				handlers.onSubmit()
+				return true
+			case #selector(NSResponder.cancelOperation(_:)):
+				handlers.onCancel()
+				return true
+			case #selector(NSResponder.moveLeft(_:)):
+				return handlers.onMoveLeft()
+			case #selector(NSResponder.moveRight(_:)):
+				let range = textView.selectedRange()
+				let length = (textView.string as NSString).length
+				if range.location == length && range.length == 0 {
+					return handlers.onMoveRightAtEnd()
+				}
+				return false
+			default:
+				return false
+			}
+		}
+	}
+}
