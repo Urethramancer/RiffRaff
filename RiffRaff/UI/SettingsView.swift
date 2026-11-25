@@ -239,17 +239,23 @@ private struct KeywordsSettingsTab: View {
 			}
 			.frame(minWidth: 200, maxWidth: 230)
 
-			if let index = configStore.config.keywords.firstIndex(where: { $0.id == selectedID }) {
+			if let selectedRule = configStore.config.keywords.first(where: { $0.id == selectedID }) {
 				KeywordRuleEditor(
 					rule: Binding(
-						get: { configStore.config.keywords[index] },
+						get: {
+							configStore.config.keywords.first(where: { $0.id == selectedRule.id }) ?? selectedRule
+						},
 						set: { newValue in
+							guard let index = configStore.config.keywords.firstIndex(where: { $0.id == selectedRule.id }) else {
+								return
+							}
 							configStore.config.keywords[index] = newValue
 							configStore.save()
 						}
 					),
 					browsers: configStore.installedBrowsers
 				)
+				.id(selectedRule.id)
 			} else {
 				ContentUnavailableView("Select a Keyword", systemImage: "bolt")
 			}
@@ -366,16 +372,22 @@ private struct DirectoryCommandsSettingsTab: View {
 			}
 			.frame(minWidth: 200, maxWidth: 230)
 
-			if let index = configStore.config.directoryCommands.firstIndex(where: { $0.id == selectedID }) {
+			if let selectedRule = configStore.config.directoryCommands.first(where: { $0.id == selectedID }) {
 				DirectoryCommandEditor(
 					rule: Binding(
-						get: { configStore.config.directoryCommands[index] },
+						get: {
+							configStore.config.directoryCommands.first(where: { $0.id == selectedRule.id }) ?? selectedRule
+						},
 						set: { newValue in
+							guard let index = configStore.config.directoryCommands.firstIndex(where: { $0.id == selectedRule.id }) else {
+								return
+							}
 							configStore.config.directoryCommands[index] = newValue
 							configStore.save()
 						}
 					)
 				)
+				.id(selectedRule.id)
 			} else {
 				ContentUnavailableView("Select a Command", systemImage: "terminal")
 			}

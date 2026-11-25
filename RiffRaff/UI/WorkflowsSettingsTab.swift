@@ -52,16 +52,22 @@ struct WorkflowsSettingsTab: View {
 			}
 			.frame(minWidth: 190, maxWidth: 230)
 
-			if let index = configStore.config.workflows.firstIndex(where: { $0.id == selectedID }) {
+			if let selectedWorkflow = configStore.config.workflows.first(where: { $0.id == selectedID }) {
 				WorkflowRuleEditor(
 					rule: Binding(
-						get: { configStore.config.workflows[index] },
+						get: {
+							configStore.config.workflows.first(where: { $0.id == selectedWorkflow.id }) ?? selectedWorkflow
+						},
 						set: { updated in
+							guard let index = configStore.config.workflows.firstIndex(where: { $0.id == selectedWorkflow.id }) else {
+								return
+							}
 							configStore.config.workflows[index] = updated
 							configStore.save()
 						}
 					)
 				)
+				.id(selectedWorkflow.id)
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 			} else {
 				ContentUnavailableView(
@@ -115,47 +121,62 @@ private struct WorkflowRuleEditor: View {
 			}
 
 			Section("Steps ({path}, {dir}, {name}, {query}, {prev})") {
-				ForEach(Array(rule.steps.enumerated()), id: \.element.id) { index, _ in
+				ForEach(rule.steps) { step in
+					let stepIndex = rule.steps.firstIndex(where: { $0.id == step.id })
+					let stepBinding = Binding(
+						get: {
+							rule.steps.first(where: { $0.id == step.id }) ?? step
+						},
+						set: { updated in
+							guard let currentIndex = rule.steps.firstIndex(where: { $0.id == step.id }) else {
+								return
+							}
+							rule.steps[currentIndex] = updated
+						}
+					)
+
 					VStack(alignment: .leading, spacing: 6) {
 						HStack {
-							Text("Step \(index + 1)")
+							Text("Step \((stepIndex ?? 0) + 1)")
 								.font(.caption.weight(.semibold))
 								.foregroundStyle(.secondary)
 							Spacer()
 							Button {
-								guard index > 0 else { return }
-								rule.steps.swapAt(index, index - 1)
+								guard let currentIndex = rule.steps.firstIndex(where: { $0.id == step.id }),
+									  currentIndex > 0 else { return }
+								rule.steps.swapAt(currentIndex, currentIndex - 1)
 							} label: {
 								Image(systemName: "arrow.up")
 							}
-							.disabled(index == 0)
+							.disabled((stepIndex ?? 0) == 0)
 
 							Button {
-								guard index + 1 < rule.steps.count else { return }
-								rule.steps.swapAt(index, index + 1)
+								guard let currentIndex = rule.steps.firstIndex(where: { $0.id == step.id }),
+									  currentIndex + 1 < rule.steps.count else { return }
+								rule.steps.swapAt(currentIndex, currentIndex + 1)
 							} label: {
 								Image(systemName: "arrow.down")
 							}
-							.disabled(index + 1 >= rule.steps.count)
+							.disabled((stepIndex ?? rule.steps.count) + 1 >= rule.steps.count)
 
 							Button(role: .destructive) {
-								rule.steps.remove(at: index)
+								rule.steps.removeAll { $0.id == step.id }
 							} label: {
 								Image(systemName: "trash")
 							}
 						}
 
-						Picker("Kind", selection: $rule.steps[index].kind) {
+						Picker("Kind", selection: stepBinding.kind) {
 							ForEach(WorkflowStepKind.allCases) { kind in
 								Text(kind.displayName).tag(kind)
 							}
 						}
 
-						TextField("Value / Command / URL", text: $rule.steps[index].value)
+						TextField("Value / Command / URL", text: stepBinding.value)
 							.font(.body.monospaced())
 
-						if rule.steps[index].kind == .shellCommand {
-							Toggle("Run in Terminal.app", isOn: $rule.steps[index].runInTerminal)
+						if stepBinding.wrappedValue.kind == .shellCommand {
+							Toggle("Run in Terminal.app", isOn: stepBinding.runInTerminal)
 						}
 					}
 					.padding(.vertical, 4)
