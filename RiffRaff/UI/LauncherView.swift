@@ -10,11 +10,13 @@ struct LauncherView: View {
 	let commandRunner: CommandRunnerService
 	let onSizeChange: (Bool, Bool) -> Void
 	let onDismiss: (Bool) -> Void
+	let onOpenSettings: () -> Void
 
 	@State private var selectedResultIndex: Int = 0
 	@State private var isSidebarFocused: Bool = false
 	@State private var selectedSidebarIndex: Int = 0
 	@State private var sidebarActions: [MicroSidebarAction] = []
+	@State private var lastQuery: String = ""
 
 	private var selectedItem: LauncherItem? {
 		guard queryRouter.results.indices.contains(selectedResultIndex) else { return nil }
@@ -57,10 +59,21 @@ struct LauncherView: View {
 				.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
 		)
 		.onChange(of: queryRouter.results) { _, newResults in
-			selectedResultIndex = 0
-			isSidebarFocused = false
-			selectedSidebarIndex = 0
-			syncSelectionSideEffects(for: newResults.first)
+			let currentQuery = queryRouter.query
+			let isSameQueryUpdate = (currentQuery == lastQuery)
+			lastQuery = currentQuery
+
+			if isSameQueryUpdate,
+			   let previousID = selectedItem?.id,
+			   let preservedIndex = newResults.firstIndex(where: { $0.id == previousID }) {
+				selectedResultIndex = preservedIndex
+				syncSelectionSideEffects(for: newResults[preservedIndex], resetSidebarFocus: false)
+			} else {
+				selectedResultIndex = 0
+				isSidebarFocused = false
+				selectedSidebarIndex = 0
+				syncSelectionSideEffects(for: newResults.first, resetSidebarFocus: true)
+			}
 			onSizeChange(!newResults.isEmpty, commandRunner.isDrawerVisible)
 		}
 		.onChange(of: selectedResultIndex) { _, _ in
@@ -216,7 +229,7 @@ struct LauncherView: View {
 		return result
 	}
 
-	private func syncSelectionSideEffects(for item: LauncherItem?) {
+	private func syncSelectionSideEffects(for item: LauncherItem?, resetSidebarFocus: Bool = true) {
 		guard let item else {
 			sidebarActions = []
 			directorySummary.clear()
@@ -225,6 +238,12 @@ struct LauncherView: View {
 
 		sidebarActions = sidebarBuilder.buildActions(for: item) {
 			onDismiss(false)
+		}
+		if resetSidebarFocus || selectedSidebarIndex >= sidebarActions.count {
+			selectedSidebarIndex = 0
+			if resetSidebarFocus {
+				isSidebarFocused = false
+			}
 		}
 
 		if item.kind == .directory, let url = item.url {
@@ -325,7 +344,11 @@ struct LauncherView: View {
 				return false
 			},
 			onCommandKey: { key in
-				guard let item = selectedItem, let url = item.url else { return false }
+				if key == "," {
+					onOpenSettings()
+					return true
+				}
+				guard let item = selectedItem else { return false }
 				switch key {
 				case "r":
 					if let action = sidebarActions.first(where: { $0.id.hasPrefix("reveal:") }) {
@@ -338,13 +361,13 @@ struct LauncherView: View {
 						return true
 					}
 				case "t":
-					if item.kind == .directory {
+					if item.kind == .directory, let url = item.url {
 						commandRunner.openInTerminal(directoryURL: url)
 						onDismiss(false)
 						return true
 					}
 				case "y":
-					if item.kind == .file {
+					if item.kind == .file, let url = item.url {
 						QuickLookController.shared.preview(url: url)
 						return true
 					}
@@ -354,243 +377,5 @@ struct LauncherView: View {
 				return false
 			}
 		)
-	}
-}
-
-private struct LauncherResultRow: View {
-	let item: LauncherItem
-	let isSelected: Bool
-	let isDimmed: Bool
-
-	var body: some View {
-		HStack(spacing: 10) {
-			Image(nsImage: item.icon)
-				.resizable()
-				.frame(width: 28, height: 28)
-
-			VStack(alignment: .leading, spacing: 2) {
-				Text(item.title)
-					.font(.system(size: 13.5, weight: .medium))
-					.lineLimit(1)
-				Text(item.subtitle)
-					.font(.system(size: 11))
-					.foregroundStyle(isSelected && !isDimmed ? AnyShapeStyle(.primary.opacity(0.75)) : AnyShapeStyle(.secondary))
-					.lineLimit(1)
-					.truncationMode(.middle)
-			}
-
-			Spacer(minLength: 4)
-
-			if item.kind == .directory {
-				Image(systemName: "chevron.right")
-					.font(.system(size: 10, weight: .semibold))
-					.foregroundStyle(.tertiary)
-			}
-		}
-		.padding(.horizontal, 10)
-		.padding(.vertical, 6)
-		.background(
-			RoundedRectangle(cornerRadius: 8, style: .continuous)
-				.fill(
-					isSelected
-						? Color.accentColor.opacity(isDimmed ? 0.14 : 0.25)
-						: Color.clear
-				)
-		)
-	}
-}
-
-private struct MicroSidebarRow: View {
-	let action: MicroSidebarAction
-	let isFocused: Bool
-
-	var body: some View {
-		HStack(spacing: 8) {
-			Image(nsImage: action.icon)
-				.resizable()
-				.frame(width: 16, height: 16)
-
-			VStack(alignment: .leading, spacing: 1) {
-				Text(action.title)
-					.font(.system(size: 12, weight: .medium))
-					.lineLimit(1)
-				if let subtitle = action.subtitle, !subtitle.isEmpty {
-					Text(subtitle)
-						.font(.system(size: 10, design: .monospaced))
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
-						.truncationMode(.tail)
-				}
-			}
-
-			Spacer(minLength: 4)
-
-			if let num = action.shortcutNumber {
-				Text("⌘\(num)")
-					.font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-					.padding(.horizontal, 5)
-					.padding(.vertical, 2)
-					.background(Color.primary.opacity(0.08))
-					.clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-			} else if let hint = action.shortcutHint {
-				Text(hint)
-					.font(.system(size: 10.5, weight: .medium))
-					.foregroundStyle(.secondary)
-			}
-		}
-		.padding(.horizontal, 8)
-		.padding(.vertical, 5)
-		.background(
-			RoundedRectangle(cornerRadius: 7, style: .continuous)
-				.fill(isFocused ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.03))
-		)
-		.overlay(
-			RoundedRectangle(cornerRadius: 7, style: .continuous)
-				.strokeBorder(isFocused ? Color.accentColor.opacity(0.6) : Color.clear, lineWidth: 1)
-		)
-	}
-}
-
-private struct DirectorySummaryCard: View {
-	let summary: DirectorySummary
-
-	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
-			HStack {
-				Text("DIRECTORY SUMMARY")
-					.font(.system(size: 9.5, weight: .semibold))
-					.foregroundStyle(.secondary)
-				Spacer()
-				if summary.isScanning {
-					ProgressView()
-						.controlSize(.mini)
-				} else {
-					Text(summary.formattedSize)
-						.font(.system(size: 11, weight: .semibold, design: .monospaced))
-				}
-			}
-
-			if !summary.isScanning {
-				Text("\(summary.fileCount) files, \(summary.subdirectoryCount) folders\(summary.wasTruncated ? " (capped)" : "")")
-					.font(.system(size: 10.5))
-					.foregroundStyle(.secondary)
-
-				if !summary.breakdown.isEmpty {
-					GeometryReader { geo in
-						HStack(spacing: 1) {
-							ForEach(summary.breakdown) { entry in
-								let width = max(2, geo.size.width * entry.fraction)
-								Rectangle()
-									.fill(entry.category.color)
-									.frame(width: width)
-							}
-						}
-					}
-					.frame(height: 7)
-					.clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
-
-					LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 3) {
-						ForEach(summary.breakdown.prefix(6)) { entry in
-							HStack(spacing: 4) {
-								Circle()
-									.fill(entry.category.color)
-									.frame(width: 6, height: 6)
-								Text(entry.category.rawValue)
-									.font(.system(size: 10))
-									.lineLimit(1)
-								Spacer(minLength: 2)
-								Text("\(Int((entry.fraction * 100).rounded()))%")
-									.font(.system(size: 9.5, design: .monospaced))
-									.foregroundStyle(.secondary)
-							}
-						}
-					}
-				}
-			}
-		}
-		.padding(8)
-		.background(Color.primary.opacity(0.04))
-		.clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-	}
-}
-
-private struct CommandOutputDrawerView: View {
-	let commandRunner: CommandRunnerService
-
-	var body: some View {
-		VStack(spacing: 0) {
-			HStack(spacing: 8) {
-				if commandRunner.isRunning {
-					ProgressView()
-						.controlSize(.small)
-				} else if let code = commandRunner.exitCode {
-					Circle()
-						.fill(code == 0 ? Color.green : Color.red)
-						.frame(width: 8, height: 8)
-				}
-
-				Text("$ \(commandRunner.activeCommand)")
-					.font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-					.lineLimit(1)
-
-				if let dir = commandRunner.workingDirectory {
-					Text("in \(dir.lastPathComponent)")
-						.font(.system(size: 11))
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
-				}
-
-				Spacer()
-
-				if let code = commandRunner.exitCode, !commandRunner.isRunning {
-					let elapsed = commandRunner.duration.map { String(format: " (%.2fs)", $0) } ?? ""
-					Text("Exit \(code)\(elapsed)")
-						.font(.system(size: 10.5, design: .monospaced))
-						.foregroundStyle(code == 0 ? .green : .red)
-				}
-
-				if commandRunner.isRunning {
-					Button("Stop") { commandRunner.cancel() }
-						.buttonStyle(.bordered)
-						.controlSize(.mini)
-				} else {
-					Button("Rerun") { commandRunner.rerun() }
-						.buttonStyle(.bordered)
-						.controlSize(.mini)
-				}
-
-				Button("Copy") {
-					NSPasteboard.general.clearContents()
-					NSPasteboard.general.setString(commandRunner.outputText, forType: .string)
-				}
-				.buttonStyle(.bordered)
-				.controlSize(.mini)
-
-				Button {
-					commandRunner.closeDrawer()
-				} label: {
-					Image(systemName: "xmark")
-				}
-				.buttonStyle(.plain)
-				.foregroundStyle(.secondary)
-			}
-			.padding(.horizontal, 12)
-			.padding(.vertical, 6)
-			.background(Color.primary.opacity(0.04))
-
-			ScrollViewReader { proxy in
-				ScrollView {
-					Text(commandRunner.outputText.isEmpty ? "Running…" : commandRunner.outputText)
-						.font(.system(size: 11, design: .monospaced))
-						.frame(maxWidth: .infinity, alignment: .leading)
-						.textSelection(.enabled)
-						.padding(10)
-						.id("output-bottom")
-				}
-				.onChange(of: commandRunner.outputText) { _, _ in
-					proxy.scrollTo("output-bottom", anchor: .bottom)
-				}
-			}
-		}
 	}
 }

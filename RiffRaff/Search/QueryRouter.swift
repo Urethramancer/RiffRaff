@@ -115,7 +115,11 @@ final class QueryRouter {
 				limit: maxResults
 			)
 			let keywordHints = matchingKeywordHints(query: trimmed, rules: config.keywords)
-			let immediate = mergeAndSort(appMatches, keywordHints, limit: maxResults)
+			let immediate = mergeAndSort(
+				appMatches,
+				keywordHints + calculatorItems(for: trimmed) + utilityItems(for: trimmed),
+				limit: maxResults
+			)
 			results = immediate
 
 			if trimmed.count >= 2 {
@@ -197,6 +201,61 @@ final class QueryRouter {
 				icon: item.icon
 			)
 			return item
+		}
+	}
+
+	private func calculatorItems(for query: String) -> [LauncherItem] {
+		guard let result = MathEvaluator.evaluate(query) else { return [] }
+		let expr = query.hasPrefix("=")
+			? String(query.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+			: query
+		let icon = NSImage(systemSymbolName: "equal.square.fill", accessibilityDescription: nil) ?? NSImage()
+		icon.size = NSSize(width: 32, height: 32)
+		return [
+			LauncherItem(
+				id: "util:calc:\(expr)",
+				kind: .utility(.calculator(expression: expr, result: result)),
+				title: "= \(result)",
+				subtitle: "\(expr)  •  Press ↩ or ⌘C to copy",
+				url: nil,
+				uti: nil,
+				score: 1400.0,
+				icon: icon
+			)
+		]
+	}
+
+	private func utilityItems(for query: String) -> [LauncherItem] {
+		let catalog: [(id: String, action: UtilityAction, title: String, subtitle: String, symbol: String, aliases: [String])] = [
+			("util:settings", .openSettings, "Riff-Raff Settings", "Configure hotkeys, keywords, and commands (⌘,)", "gearshape", ["settings", "preferences", "config"]),
+			("util:reload", .reloadConfig, "Reload Riff-Raff Config", "Re-read config.json and refresh application index", "arrow.clockwise", ["reload", "refresh"]),
+			("util:sleep-display", .sleepDisplay, "Sleep Display", "Turn off displays immediately", "display", ["sleep display", "screen off", "lock"]),
+			("util:sleep-mac", .sleepMac, "Sleep Mac", "Put this Mac to sleep", "moon.fill", ["sleep", "suspend"])
+		]
+
+		return catalog.compactMap { entry in
+			var best = FuzzyMatcher.score(query: query, candidate: entry.title)
+			for alias in entry.aliases {
+				if let s = FuzzyMatcher.score(query: query, candidate: alias) {
+					let weighted = s * 0.95
+					if best == nil || weighted > best! {
+						best = weighted
+					}
+				}
+			}
+			guard let score = best else { return nil }
+			let icon = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil) ?? NSImage()
+			icon.size = NSSize(width: 32, height: 32)
+			return LauncherItem(
+				id: entry.id,
+				kind: .utility(entry.action),
+				title: entry.title,
+				subtitle: entry.subtitle,
+				url: nil,
+				uti: nil,
+				score: score + 60.0,
+				icon: icon
+			)
 		}
 	}
 

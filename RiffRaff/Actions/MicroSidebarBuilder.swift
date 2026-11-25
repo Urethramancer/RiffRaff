@@ -7,17 +7,23 @@ struct MicroSidebarBuilder {
 	private let alternativeApps: AlternativeAppsService
 	private let commandRunner: CommandRunnerService
 	private let usageTracker: UsageTracker
+	private let onOpenSettings: () -> Void
+	private let onReloadConfig: () -> Void
 
 	init(
 		configStore: ConfigStore,
 		alternativeApps: AlternativeAppsService,
 		commandRunner: CommandRunnerService,
-		usageTracker: UsageTracker
+		usageTracker: UsageTracker,
+		onOpenSettings: @escaping () -> Void = {},
+		onReloadConfig: @escaping () -> Void = {}
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
 		self.commandRunner = commandRunner
 		self.usageTracker = usageTracker
+		self.onOpenSettings = onOpenSettings
+		self.onReloadConfig = onReloadConfig
 	}
 
 	func buildActions(
@@ -194,10 +200,107 @@ struct MicroSidebarBuilder {
 					}
 				)
 			}
+
+		case .utility(let utility):
+			switch utility {
+			case .calculator(let expression, let result):
+				rawActions.append(
+					MicroSidebarAction(
+						id: "copy:calc-result",
+						title: "Copy Result (\(result))",
+						subtitle: expression,
+						icon: symbolIcon("doc.on.doc"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						alternativeApps.copyString(result)
+						dismissPanel()
+					}
+				)
+				rawActions.append(
+					MicroSidebarAction(
+						id: "copy:calc-full",
+						title: "Copy Equation",
+						subtitle: "\(expression) = \(result)",
+						icon: symbolIcon("equal.square"),
+						shortcutNumber: nil,
+						shortcutHint: nil,
+						section: .actions
+					) {
+						alternativeApps.copyString("\(expression) = \(result)")
+						dismissPanel()
+					}
+				)
+			case .openSettings:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:open-settings",
+						title: "Open Settings",
+						subtitle: nil,
+						icon: symbolIcon("gearshape"),
+						shortcutNumber: nil,
+						shortcutHint: "⌘,",
+						section: .actions
+					) {
+						onOpenSettings()
+					}
+				)
+			case .reloadConfig:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:reload-config",
+						title: "Reload Configuration",
+						subtitle: nil,
+						icon: symbolIcon("arrow.clockwise"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						onReloadConfig()
+						dismissPanel()
+					}
+				)
+			case .sleepDisplay:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:sleep-display",
+						title: "Sleep Display",
+						subtitle: "pmset displaysleepnow",
+						icon: symbolIcon("display"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						dismissPanel()
+						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
+					}
+				)
+			case .sleepMac:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:sleep-mac",
+						title: "Sleep Mac",
+						subtitle: "pmset sleepnow",
+						icon: symbolIcon("moon.fill"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						dismissPanel()
+						runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
+					}
+				)
+			}
+		}
+
+		// Order actions by SidebarSection.allCases so flat keyboard navigation matches visual groups
+		let orderedActions = SidebarSection.allCases.flatMap { section in
+			rawActions.filter { $0.section == section }
 		}
 
 		// Assign direct keyboard shortcuts ⌘1...⌘9 sequentially
-		return rawActions.enumerated().map { index, action in
+		return orderedActions.enumerated().map { index, action in
 			let number = index < 9 ? index + 1 : nil
 			return MicroSidebarAction(
 				id: action.id,
@@ -225,7 +328,31 @@ struct MicroSidebarBuilder {
 			if rule.actionKind != .shellCommand || rule.runInTerminal {
 				dismissPanel()
 			}
+		case .utility(let utility):
+			switch utility {
+			case .calculator(_, let result):
+				alternativeApps.copyString(result)
+				dismissPanel()
+			case .openSettings:
+				onOpenSettings()
+			case .reloadConfig:
+				onReloadConfig()
+				dismissPanel()
+			case .sleepDisplay:
+				dismissPanel()
+				runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
+			case .sleepMac:
+				dismissPanel()
+				runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
+			}
 		}
+	}
+
+	private func runSystemUtility(_ executablePath: String, arguments: [String]) {
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: executablePath)
+		process.arguments = arguments
+		try? process.run()
 	}
 
 	private func executeKeyword(

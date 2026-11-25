@@ -173,4 +173,28 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertEqual(reloaded.config.maxResults, 18)
 		XCTAssertEqual(reloaded.config.keywords.count, RiffRaffConfig.defaultConfig.keywords.count)
 	}
+
+	func testMathEvaluator() {
+		XCTAssertEqual(MathEvaluator.evaluate("24 * 17"), "408")
+		XCTAssertEqual(MathEvaluator.evaluate("= (10 + 5) / 3"), "5")
+		XCTAssertEqual(MathEvaluator.evaluate("2^10"), "1024")
+		XCTAssertEqual(MathEvaluator.evaluate("sqrt(81) + 1"), "10")
+		XCTAssertNil(MathEvaluator.evaluate("42"))
+		XCTAssertNil(MathEvaluator.evaluate("10 / 0"))
+		XCTAssertNil(MathEvaluator.evaluate("2 + ("))
+	}
+
+	func testCommandOutputSanitization() {
+		let raw = "\u{1B}[32mOK\u{1B}[0m: built\r\nDone\r"
+		let cleaned = CommandRunnerService.sanitizeTerminalOutput(raw)
+		XCTAssertEqual(cleaned, "OK: built\nDone\n")
+	}
+
+	func testSpotlightMultiWordPredicate() {
+		let predicate = SpotlightSearchService.buildSpotlightFilePredicate(for: "project report")
+		let format = predicate.predicateFormat
+		XCTAssertTrue(format.contains("*project*"))
+		XCTAssertTrue(format.contains("*report*"))
+		XCTAssertTrue(format.contains("AND"))
+	}
 }

@@ -17,8 +17,12 @@ final class SpotlightSearchService {
 	private var fileObservers: [NSObjectProtocol] = []
 	private var appObservers: [NSObjectProtocol] = []
 
-	init(applicationDirectories: [String]) {
-		scanApplicationDirectories(applicationDirectories)
+	init(applicationDirectories: [String], scanSynchronously: Bool = false) {
+		if scanSynchronously {
+			scanApplicationDirectories(applicationDirectories)
+		} else {
+			scanApplicationDirectoriesAsync(applicationDirectories)
+		}
 		startApplicationMetadataRefresh()
 	}
 
@@ -27,10 +31,39 @@ final class SpotlightSearchService {
 		stopAppQuery()
 	}
 
-	/// Synchronously scans standard application folders for immediate availability on startup.
+	/// Synchronously scans standard application folders for immediate availability.
 	func scanApplicationDirectories(_ directories: [String]) {
+		let discovered = Self.discoverRawApplications(in: directories)
+		applications = discovered
+			.map { makeAppEntry(for: $0.url, name: $0.name, bundleAliases: $0.aliases) }
+			.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+	}
+
+	/// Scans application folders off the main thread and merges results without blocking startup.
+	func scanApplicationDirectoriesAsync(_ directories: [String]) {
+		Task { [weak self] in
+			let discovered = await Task.detached(priority: .userInitiated) {
+				Self.discoverRawApplications(in: directories)
+			}.value
+			guard let self else { return }
+			var byPath: [String: AppEntry] = Dictionary(
+				uniqueKeysWithValues: self.applications.map { ($0.url.path, $0) }
+			)
+			for raw in discovered where byPath[raw.url.path] == nil {
+				byPath[raw.url.path] = self.makeAppEntry(for: raw.url, name: raw.name, bundleAliases: raw.aliases)
+			}
+			self.applications = byPath.values.sorted {
+				$0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+			}
+		}
+	}
+
+	nonisolated private static func discoverRawApplications(
+		in directories: [String]
+	) -> [(url: URL, name: String, aliases: [String])] {
 		let fm = FileManager.default
-		var discovered: [URL: AppEntry] = [:]
+		var seen = Set<URL>()
+		var results: [(url: URL, name: String, aliases: [String])] = []
 
 		for rawDir in directories {
 			let expanded = NSString(string: rawDir).expandingTildeInPath
@@ -46,17 +79,18 @@ final class SpotlightSearchService {
 			for case let itemURL as URL in enumerator {
 				if itemURL.pathExtension.lowercased() == "app" {
 					let standardized = itemURL.standardizedFileURL
-					if discovered[standardized] == nil {
-						discovered[standardized] = makeAppEntry(for: standardized)
+					if seen.insert(standardized).inserted {
+						let display = fm.displayName(atPath: standardized.path)
+							.replacingOccurrences(of: ".app", with: "")
+						let bundleAliases = extractBundleAliases(infoDictionary: Bundle(url: standardized)?.infoDictionary)
+						results.append((url: standardized, name: display, aliases: bundleAliases))
 					}
 					enumerator.skipDescendants()
 				}
 			}
 		}
 
-		applications = discovered.values.sorted {
-			$0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-		}
+		return results
 	}
 
 	/// Matches cached applications using `FuzzyMatcher` + `UsageTracker`.
@@ -113,17 +147,9 @@ final class SpotlightSearchService {
 			return
 		}
 
-		let escaped = escapeSpotlightWildcards(trimmed)
-		let pattern = "*\(escaped)*"
-
 		let mdQuery = NSMetadataQuery()
 		mdQuery.searchScopes = [NSMetadataQueryUserHomeScope]
-		mdQuery.predicate = NSPredicate(
-			format: "(kMDItemDisplayName LIKE[cd] %@ OR kMDItemFSName LIKE[cd] %@) AND kMDItemContentTypeTree != %@",
-			pattern,
-			pattern,
-			UTType.applicationBundle.identifier
-		)
+		mdQuery.predicate = Self.buildSpotlightFilePredicate(for: trimmed)
 		mdQuery.sortDescriptors = [
 			NSSortDescriptor(key: kMDItemLastUsedDate as String, ascending: false),
 			NSSortDescriptor(key: kMDItemFSContentChangeDate as String, ascending: false)
@@ -268,11 +294,16 @@ final class SpotlightSearchService {
 		return Array(items.prefix(limit))
 	}
 
-	private func makeAppEntry(for url: URL, extraAliases: [String] = []) -> AppEntry {
-		let display = FileManager.default.displayName(atPath: url.path)
+	private func makeAppEntry(
+		for url: URL,
+		name: String? = nil,
+		bundleAliases: [String]? = nil,
+		extraAliases: [String] = []
+	) -> AppEntry {
+		let display = name ?? FileManager.default.displayName(atPath: url.path)
 			.replacingOccurrences(of: ".app", with: "")
-		let bundleAliases = Self.extractBundleAliases(infoDictionary: Bundle(url: url)?.infoDictionary)
-		let aliases = Self.deduplicateAliases(bundleAliases + extraAliases, primaryName: display)
+		let resolvedBundleAliases = bundleAliases ?? Self.extractBundleAliases(infoDictionary: Bundle(url: url)?.infoDictionary)
+		let aliases = Self.deduplicateAliases(resolvedBundleAliases + extraAliases, primaryName: display)
 		let icon = NSWorkspace.shared.icon(forFile: url.path)
 		icon.size = NSSize(width: 32, height: 32)
 		return AppEntry(url: url, name: display, aliases: aliases, icon: icon)
@@ -342,7 +373,26 @@ final class SpotlightSearchService {
 		return noisyFragments.contains { path.contains($0) }
 	}
 
-	private func escapeSpotlightWildcards(_ input: String) -> String {
+	/// Builds a tokenised Spotlight predicate so multi-word queries match non-contiguous filename parts.
+	nonisolated static func buildSpotlightFilePredicate(for query: String) -> NSPredicate {
+		let tokens = query
+			.split(whereSeparator: { $0.isWhitespace })
+			.map { "*\(escapeSpotlightWildcards(String($0)))*" }
+
+		var subpredicates: [NSPredicate] = tokens.map { pattern in
+			NSPredicate(
+				format: "kMDItemDisplayName LIKE[cd] %@ OR kMDItemFSName LIKE[cd] %@",
+				pattern,
+				pattern
+			)
+		}
+		subpredicates.append(
+			NSPredicate(format: "kMDItemContentTypeTree != %@", UTType.applicationBundle.identifier)
+		)
+		return NSCompoundPredicate(andPredicateWithSubpredicates: subpredicates)
+	}
+
+	nonisolated private static func escapeSpotlightWildcards(_ input: String) -> String {
 		input
 			.replacingOccurrences(of: "\\", with: "\\\\")
 			.replacingOccurrences(of: "*", with: "\\*")

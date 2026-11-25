@@ -1,12 +1,22 @@
 import AppKit
 import Foundation
 
+/// Built-in utility or inline calculation action.
+enum UtilityAction: Equatable {
+	case calculator(expression: String, result: String)
+	case openSettings
+	case reloadConfig
+	case sleepDisplay
+	case sleepMac
+}
+
 /// Kind of item displayed in the launcher results list.
 enum LauncherItemKind: Equatable {
 	case application
 	case file
 	case directory
 	case keywordAction(rule: KeywordRule, rawArgument: String, expandedTarget: String)
+	case utility(UtilityAction)
 }
 
 /// Unified search or browse result shown in the main launcher list.

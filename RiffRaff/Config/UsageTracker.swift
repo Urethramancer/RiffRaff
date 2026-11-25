@@ -9,6 +9,8 @@ final class UsageTracker {
 
 	private var records: [String: Record] = [:]
 	private let historyFileURL: URL
+	private let saveQueue = DispatchQueue(label: "net.grimdork.RiffRaff.usage-save", qos: .utility)
+	private var pendingSaveWorkItem: DispatchWorkItem?
 
 	init(historyFileURL: URL? = nil) {
 		self.historyFileURL = historyFileURL ?? ConfigStore.defaultAppSupportDirectory().appendingPathComponent("history.json")
@@ -43,13 +45,20 @@ final class UsageTracker {
 	}
 
 	private func save() {
-		do {
-			let dir = historyFileURL.deletingLastPathComponent()
-			try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-			let data = try JSONEncoder().encode(records)
-			try data.write(to: historyFileURL, options: .atomic)
-		} catch {
-			NSLog("RiffRaff: failed to save usage history: %@", error.localizedDescription)
+		pendingSaveWorkItem?.cancel()
+		let snapshot = records
+		let targetURL = historyFileURL
+		let workItem = DispatchWorkItem {
+			do {
+				let dir = targetURL.deletingLastPathComponent()
+				try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+				let data = try JSONEncoder().encode(snapshot)
+				try data.write(to: targetURL, options: .atomic)
+			} catch {
+				NSLog("RiffRaff: failed to save usage history: %@", error.localizedDescription)
+			}
 		}
+		pendingSaveWorkItem = workItem
+		saveQueue.asyncAfter(deadline: .now() + 0.3, execute: workItem)
 	}
 }

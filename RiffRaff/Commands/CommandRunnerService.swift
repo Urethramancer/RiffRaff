@@ -52,6 +52,7 @@ final class CommandRunnerService {
 		process.currentDirectoryURL = directoryURL
 
 		let pipe = Pipe()
+		process.standardInput = FileHandle.nullDevice
 		process.standardOutput = pipe
 		process.standardError = pipe
 		currentProcess = process
@@ -121,42 +122,51 @@ final class CommandRunnerService {
 	}
 
 	func openInTerminal(directoryURL: URL, command: String? = nil) {
+		guard let terminalURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+			return
+		}
+
 		if let command, !command.isEmpty {
-			let escapedDir = escapeAppleScriptString(directoryURL.path)
-			let escapedCmd = escapeAppleScriptString(command)
-			let scriptSource = """
-			tell application "Terminal"
-				activate
-				do script "cd '\(escapedDir.replacingOccurrences(of: "'", with: "'\\''"))' && \(escapedCmd)"
-			end tell
+			let escapedDir = directoryURL.path.replacingOccurrences(of: "'", with: "'\\''")
+			let scriptContent = """
+			#!/bin/zsh
+			cd '\(escapedDir)' || exit 1
+			\(command)
 			"""
-			if let script = NSAppleScript(source: scriptSource) {
-				var errorDict: NSDictionary?
-				script.executeAndReturnError(&errorDict)
-				if errorDict == nil {
-					return
-				}
+			let scriptURL = FileManager.default.temporaryDirectory
+				.appendingPathComponent("riffraff-\(UUID().uuidString).command")
+			do {
+				try scriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
+				try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+				let config = NSWorkspace.OpenConfiguration()
+				config.activates = true
+				NSWorkspace.shared.open([scriptURL], withApplicationAt: terminalURL, configuration: config)
+				return
+			} catch {
+				NSLog("RiffRaff: failed to create .command script: %@", error.localizedDescription)
 			}
 		}
 
-		if let terminalURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") {
-			let config = NSWorkspace.OpenConfiguration()
-			config.activates = true
-			NSWorkspace.shared.open([directoryURL], withApplicationAt: terminalURL, configuration: config)
-		}
+		let config = NSWorkspace.OpenConfiguration()
+		config.activates = true
+		NSWorkspace.shared.open([directoryURL], withApplicationAt: terminalURL, configuration: config)
+	}
+
+	/// Strips ANSI escape sequences and normalises carriage returns for clean drawer display.
+	nonisolated static func sanitizeTerminalOutput(_ text: String) -> String {
+		// Remove ANSI CSI sequences (\e[...X) and OSC sequences (\e]...\a or \e]...\e\\)
+		let ansiPattern = #"\x1B(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])"#
+		var cleaned = text.replacingOccurrences(of: ansiPattern, with: "", options: .regularExpression)
+		cleaned = cleaned.replacingOccurrences(of: "\r\n", with: "\n")
+		cleaned = cleaned.replacingOccurrences(of: "\r", with: "\n")
+		return cleaned
 	}
 
 	private func appendOutput(_ chunk: String) {
-		outputText.append(chunk)
+		outputText.append(Self.sanitizeTerminalOutput(chunk))
 		if outputText.count > maxOutputCharacters {
 			let overflow = outputText.count - maxOutputCharacters
 			outputText.removeFirst(overflow)
 		}
-	}
-
-	private func escapeAppleScriptString(_ value: String) -> String {
-		value
-			.replacingOccurrences(of: "\\", with: "\\\\")
-			.replacingOccurrences(of: "\"", with: "\\\"")
 	}
 }

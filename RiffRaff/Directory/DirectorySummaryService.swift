@@ -96,7 +96,16 @@ final class DirectorySummaryService {
 
 		scanTask = Task { [weak self] in
 			let summary = await Task.detached(priority: .userInitiated) {
-				Self.computeSummary(for: directoryURL, isCancelled: { Task.isCancelled })
+				Self.computeSummary(
+					for: directoryURL,
+					isCancelled: { Task.isCancelled },
+					onProgress: { partial in
+						Task { @MainActor [weak self] in
+							guard !Task.isCancelled, let self, self.currentSummary?.directoryURL == directoryURL else { return }
+							self.currentSummary = partial
+						}
+					}
+				)
 			}.value
 
 			guard !Task.isCancelled, let self else { return }
@@ -166,7 +175,8 @@ final class DirectorySummaryService {
 	nonisolated static func computeSummary(
 		for directoryURL: URL,
 		maxEntries: Int = 40_000,
-		isCancelled: () -> Bool = { false }
+		isCancelled: () -> Bool = { false },
+		onProgress: ((DirectorySummary) -> Void)? = nil
 	) -> DirectorySummary {
 		let fm = FileManager.default
 		let keys: [URLResourceKey] = [
@@ -201,6 +211,7 @@ final class DirectorySummaryService {
 		var categoryCounts: [MediaCategory: Int] = [:]
 		var seenEntries = 0
 		var wasTruncated = false
+		var lastProgressTime = Date()
 
 		for case let itemURL as URL in enumerator {
 			if isCancelled() { break }
@@ -227,8 +238,46 @@ final class DirectorySummaryService {
 				categoryBytes[category, default: 0] += size
 				categoryCounts[category, default: 0] += 1
 			}
+
+			if let onProgress, seenEntries % 600 == 0, Date().timeIntervalSince(lastProgressTime) >= 0.12 {
+				lastProgressTime = Date()
+				onProgress(
+					buildSummary(
+						directoryURL: directoryURL,
+						totalBytes: totalBytes,
+						fileCount: fileCount,
+						subdirCount: subdirCount,
+						categoryBytes: categoryBytes,
+						categoryCounts: categoryCounts,
+						isScanning: true,
+						wasTruncated: false
+					)
+				)
+			}
 		}
 
+		return buildSummary(
+			directoryURL: directoryURL,
+			totalBytes: totalBytes,
+			fileCount: fileCount,
+			subdirCount: subdirCount,
+			categoryBytes: categoryBytes,
+			categoryCounts: categoryCounts,
+			isScanning: false,
+			wasTruncated: wasTruncated
+		)
+	}
+
+	nonisolated private static func buildSummary(
+		directoryURL: URL,
+		totalBytes: Int64,
+		fileCount: Int,
+		subdirCount: Int,
+		categoryBytes: [MediaCategory: Int64],
+		categoryCounts: [MediaCategory: Int],
+		isScanning: Bool,
+		wasTruncated: Bool
+	) -> DirectorySummary {
 		let denominator = max(Double(totalBytes), 1.0)
 		let breakdown: [MediaCategoryBreakdown] = categoryCounts.keys.map { category in
 			let bytes = categoryBytes[category, default: 0]
@@ -252,7 +301,7 @@ final class DirectorySummaryService {
 			fileCount: fileCount,
 			subdirectoryCount: subdirCount,
 			breakdown: breakdown,
-			isScanning: false,
+			isScanning: isScanning,
 			wasTruncated: wasTruncated
 		)
 	}

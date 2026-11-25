@@ -1,0 +1,84 @@
+import AppKit
+import SwiftUI
+
+/// Collapsible live command output drawer displayed beneath the launcher results.
+struct CommandOutputDrawerView: View {
+	let commandRunner: CommandRunnerService
+
+	var body: some View {
+		VStack(spacing: 0) {
+			HStack(spacing: 8) {
+				if commandRunner.isRunning {
+					ProgressView()
+						.controlSize(.small)
+				} else if let code = commandRunner.exitCode {
+					Circle()
+						.fill(code == 0 ? Color.green : Color.red)
+						.frame(width: 8, height: 8)
+				}
+
+				Text("$ \(commandRunner.activeCommand)")
+					.font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+					.lineLimit(1)
+
+				if let dir = commandRunner.workingDirectory {
+					Text("in \(dir.lastPathComponent)")
+						.font(.system(size: 11))
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+				}
+
+				Spacer()
+
+				if let code = commandRunner.exitCode, !commandRunner.isRunning {
+					let elapsed = commandRunner.duration.map { String(format: " (%.2fs)", $0) } ?? ""
+					Text("Exit \(code)\(elapsed)")
+						.font(.system(size: 10.5, design: .monospaced))
+						.foregroundStyle(code == 0 ? .green : .red)
+				}
+
+				if commandRunner.isRunning {
+					Button("Stop") { commandRunner.cancel() }
+						.buttonStyle(.bordered)
+						.controlSize(.mini)
+				} else {
+					Button("Rerun") { commandRunner.rerun() }
+						.buttonStyle(.bordered)
+						.controlSize(.mini)
+				}
+
+				Button("Copy") {
+					NSPasteboard.general.clearContents()
+					NSPasteboard.general.setString(commandRunner.outputText, forType: .string)
+				}
+				.buttonStyle(.bordered)
+				.controlSize(.mini)
+
+				Button {
+					commandRunner.closeDrawer()
+				} label: {
+					Image(systemName: "xmark")
+				}
+				.buttonStyle(.plain)
+				.foregroundStyle(.secondary)
+			}
+			.padding(.horizontal, 12)
+			.padding(.vertical, 6)
+			.background(Color.primary.opacity(0.04))
+
+			ScrollViewReader { proxy in
+				ScrollView {
+					Text(commandRunner.outputText.isEmpty ? "Running…" : commandRunner.outputText)
+						.font(.system(size: 11, design: .monospaced))
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.textSelection(.enabled)
+						.padding(10)
+						.id("output-bottom")
+				}
+				.onChange(of: commandRunner.outputText) { _, _ in
+					proxy.scrollTo("output-bottom", anchor: .bottom)
+				}
+			}
+		}
+	}
+}

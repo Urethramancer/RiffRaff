@@ -23,7 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		configStore: configStore,
 		alternativeApps: alternativeApps,
 		commandRunner: commandRunner,
-		usageTracker: usageTracker
+		usageTracker: usageTracker,
+		onOpenSettings: { [weak self] in
+			self?.openSettingsFromMenu(nil)
+		},
+		onReloadConfig: { [weak self] in
+			self?.reloadConfigFile(nil)
+		}
 	)
 
 	let hotKeyManager = HotKeyManager()
@@ -54,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			},
 			onDismiss: { [weak self] restoreFocus in
 				self?.panelController.hide(restorePreviousApp: restoreFocus)
+			},
+			onOpenSettings: { [weak self] in
+				self?.openSettingsFromMenu(nil)
 			}
 		)
 
@@ -105,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	@objc private func reloadConfigFile(_ sender: Any?) {
 		configStore.load()
 		hotKeyManager.register(configStore.config.hotKey)
+		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories)
 		queryRouter.refresh()
 	}
 
