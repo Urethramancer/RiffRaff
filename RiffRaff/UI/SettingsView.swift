@@ -407,7 +407,7 @@ private struct DirectoryCommandEditor: View {
 		Form {
 			TextField("Name", text: $rule.name)
 			TextField(
-				"Marker Files (comma-separated, blank = all dirs)",
+				"Marker Files (comma-separated, *.ext supported, blank = all dirs)",
 				text: Binding(
 					get: { rule.markerFiles.joined(separator: ", ") },
 					set: { raw in
@@ -419,6 +419,7 @@ private struct DirectoryCommandEditor: View {
 				)
 			)
 			.font(.body.monospaced())
+			Toggle("Require all marker files", isOn: $rule.requireAllMarkers)
 			TextField("Shell Command", text: $rule.command)
 				.font(.body.monospaced())
 			Toggle("Open in Terminal.app instead of output drawer", isOn: $rule.runInTerminal)

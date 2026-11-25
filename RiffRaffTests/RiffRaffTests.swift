@@ -158,6 +158,48 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertFalse(names.contains("Cargo Build"))
 	}
 
+	func testMehDirectoryCommandPresets() throws {
+		let fm = FileManager.default
+		let runner = CommandRunnerService()
+		let rules = RiffRaffConfig.defaultConfig.directoryCommands
+
+		// 1. Folder containing only .meh files matches Meh Build & Meh Install, not Meh Tidy.
+		let mehOnlyDir = fm.temporaryDirectory.appendingPathComponent("RiffRaffMehOnly-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: mehOnlyDir, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: mehOnlyDir) }
+		try Data("fn main() {}\n".utf8).write(to: mehOnlyDir.appendingPathComponent("main.meh"))
+
+		let mehOnlyNames = runner.matchingCommands(for: mehOnlyDir, rules: rules, fileManager: fm).map(\.name)
+		XCTAssertTrue(mehOnlyNames.contains("Meh Build"))
+		XCTAssertTrue(mehOnlyNames.contains("Meh Install"))
+		XCTAssertFalse(mehOnlyNames.contains("Meh Tidy"))
+
+		// 2. Folder containing mehkfile + a .mod file matches Meh Tidy as well.
+		let mehkModDir = fm.temporaryDirectory.appendingPathComponent("RiffRaffMehkMod-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: mehkModDir, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: mehkModDir) }
+		try Data().write(to: mehkModDir.appendingPathComponent("mehkfile"))
+		try Data().write(to: mehkModDir.appendingPathComponent("meh.mod"))
+
+		let mehkModNames = runner.matchingCommands(for: mehkModDir, rules: rules, fileManager: fm).map(\.name)
+		XCTAssertTrue(mehkModNames.contains("Meh Build"))
+		XCTAssertTrue(mehkModNames.contains("Meh Install"))
+		XCTAssertTrue(mehkModNames.contains("Meh Tidy"))
+
+		// 3. Legacy DirectoryCommandRule JSON without requireAllMarkers decodes with false.
+		let legacyJSON = """
+		{
+			"id": "\(UUID().uuidString)",
+			"name": "Legacy",
+			"markerFiles": ["Makefile"],
+			"command": "make",
+			"runInTerminal": false
+		}
+		"""
+		let decoded = try JSONDecoder().decode(DirectoryCommandRule.self, from: Data(legacyJSON.utf8))
+		XCTAssertFalse(decoded.requireAllMarkers)
+	}
+
 	func testConfigStoreRoundTrip() throws {
 		let fm = FileManager.default
 		let tempRoot = fm.temporaryDirectory.appendingPathComponent("RiffRaffConfigTest-\(UUID().uuidString)", isDirectory: true)

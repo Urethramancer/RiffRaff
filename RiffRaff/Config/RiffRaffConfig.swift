@@ -180,29 +180,68 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 	var id: UUID
 	var name: String
 	var markerFiles: [String]
+	var requireAllMarkers: Bool
 	var command: String
 	var runInTerminal: Bool
+
+	enum CodingKeys: String, CodingKey {
+		case id
+		case name
+		case markerFiles
+		case requireAllMarkers
+		case command
+		case runInTerminal
+	}
 
 	init(
 		id: UUID = UUID(),
 		name: String,
 		markerFiles: [String] = [],
+		requireAllMarkers: Bool = false,
 		command: String,
 		runInTerminal: Bool = false
 	) {
 		self.id = id
 		self.name = name
 		self.markerFiles = markerFiles
+		self.requireAllMarkers = requireAllMarkers
 		self.command = command
 		self.runInTerminal = runInTerminal
 	}
 
-	/// Returns true when `markerFiles` is empty or at least one marker exists inside `directoryURL`.
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(UUID.self, forKey: .id)
+		name = try container.decode(String.self, forKey: .name)
+		markerFiles = try container.decode([String].self, forKey: .markerFiles)
+		requireAllMarkers = try container.decodeIfPresent(Bool.self, forKey: .requireAllMarkers) ?? false
+		command = try container.decode(String.self, forKey: .command)
+		runInTerminal = try container.decode(Bool.self, forKey: .runInTerminal)
+	}
+
+	/// Returns true when `markerFiles` is empty, or when either all markers (`requireAllMarkers`)
+	/// or at least one marker exists inside `directoryURL`. Markers starting with `*.` match any
+	/// non-hidden entry with that path extension.
 	func matchesDirectory(at directoryURL: URL, fileManager: FileManager = .default) -> Bool {
 		guard !markerFiles.isEmpty else { return true }
-		return markerFiles.contains { marker in
-			fileManager.fileExists(atPath: directoryURL.appendingPathComponent(marker).path)
+		let directoryEntries: [String]? = markerFiles.contains(where: { $0.hasPrefix("*.") })
+			? (try? fileManager.contentsOfDirectory(atPath: directoryURL.path))
+			: nil
+
+		let matchesMarker: (String) -> Bool = { marker in
+			if marker.hasPrefix("*.") {
+				let ext = String(marker.dropFirst(2)).lowercased()
+				guard !ext.isEmpty, let directoryEntries else { return false }
+				return directoryEntries.contains { entry in
+					!entry.hasPrefix(".") && URL(fileURLWithPath: entry).pathExtension.lowercased() == ext
+				}
+			}
+			return fileManager.fileExists(atPath: directoryURL.appendingPathComponent(marker).path)
 		}
+
+		return requireAllMarkers
+			? markerFiles.allSatisfy(matchesMarker)
+			: markerFiles.contains(where: matchesMarker)
 	}
 }
 
@@ -421,6 +460,22 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 				name: "Build with Creo",
 				markerFiles: ["fiat"],
 				command: "creo"
+			),
+			DirectoryCommandRule(
+				name: "Meh Build",
+				markerFiles: ["mehkfile", "*.meh"],
+				command: "mehc build ."
+			),
+			DirectoryCommandRule(
+				name: "Meh Install",
+				markerFiles: ["mehkfile", "*.meh"],
+				command: "mehc install ."
+			),
+			DirectoryCommandRule(
+				name: "Meh Tidy",
+				markerFiles: ["mehkfile", "*.mod"],
+				requireAllMarkers: true,
+				command: "mehc tidy ."
 			),
 			DirectoryCommandRule(
 				name: "Go Build",
