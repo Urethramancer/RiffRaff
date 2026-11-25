@@ -221,7 +221,7 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 
 	/// Returns true when `markerFiles` is empty, or when either all markers (`requireAllMarkers`)
 	/// or at least one marker exists inside `directoryURL`. Markers starting with `*.` match any
-	/// non-hidden entry with that path extension.
+	/// non-hidden, non-directory entry with that path extension.
 	func matchesDirectory(at directoryURL: URL, fileManager: FileManager = .default) -> Bool {
 		guard !markerFiles.isEmpty else { return true }
 		let directoryEntries: [String]? = markerFiles.contains(where: { $0.hasPrefix("*.") })
@@ -233,7 +233,13 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 				let ext = String(marker.dropFirst(2)).lowercased()
 				guard !ext.isEmpty, let directoryEntries else { return false }
 				return directoryEntries.contains { entry in
-					!entry.hasPrefix(".") && URL(fileURLWithPath: entry).pathExtension.lowercased() == ext
+					guard !entry.hasPrefix("."),
+						  URL(fileURLWithPath: entry).pathExtension.lowercased() == ext else {
+						return false
+					}
+					var isDirectory: ObjCBool = false
+					let entryPath = directoryURL.appendingPathComponent(entry).path
+					return fileManager.fileExists(atPath: entryPath, isDirectory: &isDirectory) && !isDirectory.boolValue
 				}
 			}
 			return fileManager.fileExists(atPath: directoryURL.appendingPathComponent(marker).path)

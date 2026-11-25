@@ -200,6 +200,31 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertFalse(decoded.requireAllMarkers)
 	}
 
+	func testDirectoryCommandMarkerEdgeCases() throws {
+		let fm = FileManager.default
+		let tempRoot = fm.temporaryDirectory.appendingPathComponent("RiffRaffMarkerEdge-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: tempRoot) }
+
+		// 1. Hidden files with matching extensions (.foo.meh) must not match *.meh.
+		try Data().write(to: tempRoot.appendingPathComponent(".foo.meh"))
+		let wildcardMehRule = DirectoryCommandRule(name: "Meh", markerFiles: ["*.meh"], command: "mehc build .")
+		XCTAssertFalse(wildcardMehRule.matchesDirectory(at: tempRoot, fileManager: fm))
+
+		// 2. Subdirectories with matching extensions (foo.mod/) must not match *.mod.
+		try fm.createDirectory(at: tempRoot.appendingPathComponent("foo.mod"), withIntermediateDirectories: true)
+		let wildcardModRule = DirectoryCommandRule(name: "Mod", markerFiles: ["*.mod"], command: "mehc tidy .")
+		XCTAssertFalse(wildcardModRule.matchesDirectory(at: tempRoot, fileManager: fm))
+
+		// 3. Non-wildcard ".meh" matches only a literal file named ".meh", not "main.meh".
+		let literalDotMehRule = DirectoryCommandRule(name: "Literal", markerFiles: [".meh"], command: "echo ok")
+		try Data().write(to: tempRoot.appendingPathComponent("main.meh"))
+		XCTAssertFalse(literalDotMehRule.matchesDirectory(at: tempRoot, fileManager: fm))
+
+		try Data().write(to: tempRoot.appendingPathComponent(".meh"))
+		XCTAssertTrue(literalDotMehRule.matchesDirectory(at: tempRoot, fileManager: fm))
+	}
+
 	func testConfigStoreRoundTrip() throws {
 		let fm = FileManager.default
 		let tempRoot = fm.temporaryDirectory.appendingPathComponent("RiffRaffConfigTest-\(UUID().uuidString)", isDirectory: true)
