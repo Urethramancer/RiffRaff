@@ -38,9 +38,10 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 		self.onShow = onShow
 		self.onHide = onHide
 
-		let scale = configStore.config.uiScaleFactor
-		currentWidth = 620 * scale
-		currentHeight = 64 * scale
+		let appScale = configStore.config.uiScaleFactor
+		let fieldScale = configStore.config.searchFieldScaleFactor
+		currentWidth = 620 * appScale
+		currentHeight = (30 * fieldScale) + (34 * appScale)
 
 		let initialRect = NSRect(x: 0, y: 0, width: currentWidth, height: currentHeight)
 		let panel = LauncherPanel(
@@ -107,14 +108,16 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 		lastHasResults = hasResults
 		lastDrawerVisible = drawerVisible
 
-		let scale = configStore.config.uiScaleFactor
-		var targetWidth: CGFloat = (hasResults ? 720 : 620) * scale
-		var targetHeight: CGFloat = 64 * scale
+		let appScale = configStore.config.uiScaleFactor
+		let fieldScale = configStore.config.searchFieldScaleFactor
+		let searchBarHeight = (30 * fieldScale) + (34 * appScale)
+		var targetWidth: CGFloat = (hasResults ? 720 : 620) * appScale
+		var targetHeight: CGFloat = searchBarHeight
 		if hasResults {
-			targetHeight = 420 * scale
+			targetHeight = (356 * appScale) + searchBarHeight
 		}
 		if drawerVisible {
-			targetHeight = max(targetHeight, 240 * scale) + (180 * scale)
+			targetHeight = max(targetHeight, (176 * appScale) + searchBarHeight) + (180 * appScale)
 		}
 
 		if let visible = (panel.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {

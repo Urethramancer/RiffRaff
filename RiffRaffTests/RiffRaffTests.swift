@@ -365,6 +365,7 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertFalse(decoded.customCommandPathDirectories.isEmpty)
 		XCTAssertEqual(decoded.shellWorkingDirectory, "~")
 		XCTAssertEqual(decoded.uiScalePercent, 100)
+		XCTAssertEqual(decoded.searchFieldScalePercent, 100)
 	}
 
 	func testUIScaleClampingAndFactor() {
@@ -376,7 +377,9 @@ final class RiffRaffTests: XCTestCase {
 
 		var config = RiffRaffConfig.defaultConfig
 		config.uiScalePercent = 175
+		config.searchFieldScalePercent = 225
 		XCTAssertEqual(config.uiScaleFactor, 1.75, accuracy: 0.001)
+		XCTAssertEqual(config.searchFieldScaleFactor, 2.25, accuracy: 0.001)
 	}
 
 	func testShellAndInternalQueryModeClassification() {

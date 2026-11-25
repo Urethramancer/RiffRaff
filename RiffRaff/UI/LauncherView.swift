@@ -23,6 +23,10 @@ struct LauncherView: View {
 		configStore.config.uiScaleFactor
 	}
 
+	private var fieldScale: CGFloat {
+		configStore.config.searchFieldScaleFactor
+	}
+
 	private var selectedItem: LauncherItem? {
 		guard queryRouter.results.indices.contains(selectedResultIndex) else { return nil }
 		return queryRouter.results[selectedResultIndex]
@@ -120,10 +124,10 @@ struct LauncherView: View {
 			SearchField(
 				text: $queryRouter.query,
 				placeholder: "Launch apps, files, !shell, @help, or ~/ path…",
-				scale: scale,
+				scale: fieldScale,
 				handlers: makeKeyHandlers()
 			)
-			.frame(height: 30 * scale)
+			.frame(height: 30 * fieldScale)
 
 			if queryRouter.showExcludedItems {
 				Text("Hidden Paths (⌘.)")
@@ -146,7 +150,7 @@ struct LauncherView: View {
 			}
 		}
 		.padding(.horizontal, 16 * scale)
-		.frame(height: 62 * scale)
+		.frame(height: (30 * fieldScale) + (32 * scale))
 	}
 
 	private var resultsList: some View {

@@ -92,11 +92,27 @@ private struct GeneralSettingsTab: View {
 				)
 
 				Picker(
-					"GUI Scale",
+					"General App Scale",
 					selection: Binding(
 						get: { RiffRaffConfig.clampedUIScalePercent(configStore.config.uiScalePercent) },
 						set: { newValue in
 							configStore.config.uiScalePercent = RiffRaffConfig.clampedUIScalePercent(newValue)
+							configStore.save()
+							onScaleChanged()
+						}
+					)
+				) {
+					ForEach(RiffRaffConfig.supportedUIScalePercents, id: \.self) { percent in
+						Text("\(percent)%").tag(percent)
+					}
+				}
+
+				Picker(
+					"Launcher Text Field Scale",
+					selection: Binding(
+						get: { RiffRaffConfig.clampedUIScalePercent(configStore.config.searchFieldScalePercent) },
+						set: { newValue in
+							configStore.config.searchFieldScalePercent = RiffRaffConfig.clampedUIScalePercent(newValue)
 							configStore.save()
 							onScaleChanged()
 						}

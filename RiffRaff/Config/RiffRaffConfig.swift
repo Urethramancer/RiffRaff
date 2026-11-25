@@ -379,6 +379,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var customCommandPathDirectories: [String]
 	var shellWorkingDirectory: String
 	var uiScalePercent: Int
+	var searchFieldScalePercent: Int
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -395,7 +396,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		useCustomCommandPath: Bool = false,
 		customCommandPathDirectories: [String] = RiffRaffConfig.defaultCustomPathDirectories,
 		shellWorkingDirectory: String = "~",
-		uiScalePercent: Int = 100
+		uiScalePercent: Int = 100,
+		searchFieldScalePercent: Int = 100
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -412,6 +414,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.customCommandPathDirectories = customCommandPathDirectories
 		self.shellWorkingDirectory = shellWorkingDirectory
 		self.uiScalePercent = Self.clampedUIScalePercent(uiScalePercent)
+		self.searchFieldScalePercent = Self.clampedUIScalePercent(searchFieldScalePercent)
 	}
 
 	init(from decoder: Decoder) throws {
@@ -433,6 +436,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		shellWorkingDirectory = try container.decodeIfPresent(String.self, forKey: .shellWorkingDirectory) ?? defaults.shellWorkingDirectory
 		let rawScale = try container.decodeIfPresent(Int.self, forKey: .uiScalePercent) ?? defaults.uiScalePercent
 		uiScalePercent = Self.clampedUIScalePercent(rawScale)
+		let rawFieldScale = try container.decodeIfPresent(Int.self, forKey: .searchFieldScalePercent) ?? defaults.searchFieldScalePercent
+		searchFieldScalePercent = Self.clampedUIScalePercent(rawFieldScale)
 	}
 
 	static let supportedUIScalePercents: [Int] = [100, 125, 150, 175, 200, 225, 250]
@@ -445,6 +450,10 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 
 	var uiScaleFactor: CGFloat {
 		CGFloat(Self.clampedUIScalePercent(uiScalePercent)) / 100.0
+	}
+
+	var searchFieldScaleFactor: CGFloat {
+		CGFloat(Self.clampedUIScalePercent(searchFieldScalePercent)) / 100.0
 	}
 
 	static let defaultCustomPathDirectories: [String] = [
