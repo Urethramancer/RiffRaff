@@ -68,6 +68,16 @@ final class QueryRouter {
 		let trimmedLeft = String(query.drop(while: { $0.isWhitespace }))
 		guard !trimmedLeft.isEmpty else { return .empty }
 
+		if trimmedLeft.hasPrefix("!") {
+			let command = String(trimmedLeft.dropFirst()).trimmingCharacters(in: .whitespaces)
+			return .shellCommand(command: command)
+		}
+
+		if trimmedLeft.hasPrefix("@") {
+			let internalQuery = String(trimmedLeft.dropFirst()).trimmingCharacters(in: .whitespaces)
+			return .internalCommand(query: internalQuery)
+		}
+
 		if PathBrowserService.looksLikePath(trimmedLeft) {
 			let resolved = PathBrowserService.resolvePartialPath(trimmedLeft)
 			return .path(directoryURL: resolved.directoryURL, filterPrefix: resolved.filterPrefix)
@@ -121,6 +131,12 @@ final class QueryRouter {
 
 		case .path:
 			results = pathBrowser.browse(input: currentQuery, limit: max(config.maxResults, 24))
+
+		case .shellCommand(let command):
+			results = shellCommandItems(for: command, config: config)
+
+		case .internalCommand(let internalQuery):
+			results = internalCommandItems(for: internalQuery)
 
 		case .keyword(let rule, let argument):
 			let matchingRules = config.keywords.filter {
@@ -368,8 +384,110 @@ final class QueryRouter {
 		}
 	}
 
+	private func shellCommandItems(for command: String, config: RiffRaffConfig) -> [LauncherItem] {
+		let icon = NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: nil) ?? NSImage()
+		icon.size = NSSize(width: 32, height: 32)
+		let workingDir = config.resolvedShellWorkingDirectory()
+		let workingDirLabel = PathBrowserService.formatInputPath(for: workingDir, appendTrailingSlash: false)
+
+		var items: [LauncherItem] = []
+		if !command.isEmpty {
+			items.append(
+				LauncherItem(
+					id: "shell-run:\(command)",
+					kind: .shellCommand(command: command),
+					title: command,
+					subtitle: "Run in \(workingDirLabel)  •  ↩ Shell Window",
+					url: workingDir,
+					uti: nil,
+					score: 1500.0,
+					icon: icon
+				)
+			)
+		}
+
+		// Suggest matching executables from PATH when typing the first token.
+		if !command.contains(where: { $0.isWhitespace }) {
+			let pathDirs = config.resolvedCommandPathDirectories()
+			let matches = ShellCommandService.matchingExecutables(
+				prefix: command,
+				in: pathDirs,
+				limit: max(config.maxResults, 16)
+			)
+			let suggestionIcon = NSImage(systemSymbolName: "chevron.right.square", accessibilityDescription: nil) ?? icon
+			suggestionIcon.size = NSSize(width: 32, height: 32)
+
+			for (index, executable) in matches.enumerated() where executable != command {
+				items.append(
+					LauncherItem(
+						id: "shell-suggest:\(executable)",
+						kind: .shellCommand(command: executable),
+						title: executable,
+						subtitle: "Executable in PATH  •  Tab to complete, ↩ to run",
+						url: workingDir,
+						uti: nil,
+						score: 1000.0 - Double(index),
+						icon: suggestionIcon
+					)
+				)
+			}
+		}
+
+		if items.isEmpty {
+			items.append(
+				LauncherItem(
+					id: "shell-prompt",
+					kind: .shellCommand(command: ""),
+					title: "Run Shell Command",
+					subtitle: "Type a command after '!' (e.g. !ls) or press Tab to complete from PATH",
+					url: workingDir,
+					uti: nil,
+					score: 1500.0,
+					icon: icon
+				)
+			)
+		}
+
+		return items
+	}
+
+	private func internalCommandItems(for query: String) -> [LauncherItem] {
+		let catalog: [(id: String, keyword: String, action: UtilityAction, title: String, subtitle: String, symbol: String)] = [
+			("internal:help", "help", .openHelp, "@help — Riff-Raff Help", "Open the user guide and keyboard shortcuts window", "questionmark.circle"),
+			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
+		]
+
+		let scored: [LauncherItem] = catalog.compactMap { entry in
+			let score: Double
+			if query.isEmpty {
+				score = entry.keyword == "help" ? 1200.0 : 1100.0
+			} else if let kwScore = FuzzyMatcher.score(query: query, candidate: entry.keyword) {
+				score = kwScore + 200.0
+			} else if let titleScore = FuzzyMatcher.score(query: query, candidate: entry.title) {
+				score = titleScore
+			} else {
+				return nil
+			}
+			let icon = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil) ?? NSImage()
+			icon.size = NSSize(width: 32, height: 32)
+			return LauncherItem(
+				id: entry.id,
+				kind: .utility(entry.action),
+				title: entry.title,
+				subtitle: entry.subtitle,
+				url: nil,
+				uti: nil,
+				score: score,
+				icon: icon
+			)
+		}
+
+		return scored.sorted { $0.score > $1.score }
+	}
+
 	private func utilityItems(for query: String) -> [LauncherItem] {
 		let catalog: [(id: String, action: UtilityAction, title: String, subtitle: String, symbol: String, aliases: [String])] = [
+			("util:help", .openHelp, "Riff-Raff Help", "Open the user guide and keyboard shortcuts (@help)", "questionmark.circle", ["help", "guide", "manual"]),
 			("util:settings", .openSettings, "Riff-Raff Settings", "Configure hotkeys, keywords, and commands (⌘,)", "gearshape", ["settings", "preferences", "config"]),
 			("util:reload", .reloadConfig, "Reload Riff-Raff Config", "Re-read config.json and refresh application index", "arrow.clockwise", ["reload", "refresh"]),
 			("util:clear-clip", .clearClipboardHistory, "Clear Clipboard History", "Erase all saved clipboard history entries", "trash", ["clear clipboard", "empty clipboard"]),

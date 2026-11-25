@@ -41,6 +41,11 @@ struct SettingsView: View {
 				.tabItem {
 					Label("Workflows", systemImage: "flowchart")
 				}
+
+			ShellSettingsTab(configStore: configStore)
+				.tabItem {
+					Label("Shell", systemImage: "terminal.fill")
+				}
 		}
 		.padding(16)
 		.frame(minWidth: 680, minHeight: 480)

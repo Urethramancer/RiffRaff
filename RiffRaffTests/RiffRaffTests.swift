@@ -361,5 +361,85 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertTrue(decoded.includeSteamGames)
 		XCTAssertFalse(decoded.excludedPathPatterns.isEmpty)
 		XCTAssertTrue(decoded.workflows.isEmpty)
+		XCTAssertFalse(decoded.useCustomCommandPath)
+		XCTAssertFalse(decoded.customCommandPathDirectories.isEmpty)
+		XCTAssertEqual(decoded.shellWorkingDirectory, "~")
+	}
+
+	func testShellAndInternalQueryModeClassification() {
+		XCTAssertEqual(QueryRouter.classifyMode(query: "!ls -la", keywords: []), .shellCommand(command: "ls -la"))
+		XCTAssertEqual(QueryRouter.classifyMode(query: "  !", keywords: []), .shellCommand(command: ""))
+		XCTAssertEqual(QueryRouter.classifyMode(query: "@quit", keywords: []), .internalCommand(query: "quit"))
+		XCTAssertEqual(QueryRouter.classifyMode(query: "@help", keywords: []), .internalCommand(query: "help"))
+		XCTAssertEqual(QueryRouter.classifyMode(query: "@", keywords: []), .internalCommand(query: ""))
+	}
+
+	func testCommandPathAndWorkingDirectoryResolution() throws {
+		let fm = FileManager.default
+		let tempRoot = fm.temporaryDirectory.appendingPathComponent("RiffRaffShellCfg-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: tempRoot) }
+
+		var config = RiffRaffConfig.defaultConfig
+		XCTAssertNil(config.customCommandPathString())
+		XCTAssertEqual(
+			config.resolvedCommandPathDirectories(environment: ["PATH": "/usr/bin:/bin"]),
+			["/usr/bin", "/bin"]
+		)
+
+		config.useCustomCommandPath = true
+		config.customCommandPathDirectories = [tempRoot.path, tempRoot.path, "/usr/bin"]
+		XCTAssertEqual(config.customCommandPathString(), "\(tempRoot.path):/usr/bin")
+
+		XCTAssertEqual(config.resolvedShellWorkingDirectory(fileManager: fm), fm.homeDirectoryForCurrentUser)
+		config.shellWorkingDirectory = tempRoot.path
+		XCTAssertEqual(config.resolvedShellWorkingDirectory(fileManager: fm).standardizedFileURL, tempRoot.standardizedFileURL)
+		config.shellWorkingDirectory = tempRoot.appendingPathComponent("does-not-exist").path
+		XCTAssertEqual(config.resolvedShellWorkingDirectory(fileManager: fm), fm.homeDirectoryForCurrentUser)
+	}
+
+	func testShellCommandDiscoveryAndTabCompletion() throws {
+		let fm = FileManager.default
+		let tempBin = fm.temporaryDirectory.appendingPathComponent("RiffRaffBin-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: tempBin, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: tempBin) }
+
+		let executables = ["mytool-alpha", "mytool-beta", "unique-cmd"]
+		for name in executables {
+			let url = tempBin.appendingPathComponent(name)
+			try Data("#!/bin/sh\n".utf8).write(to: url)
+			try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+		}
+		// Non-executable file, hidden executable, and executable directory should be ignored.
+		let nonExec = tempBin.appendingPathComponent("mytool-readme")
+		try Data("hello".utf8).write(to: nonExec)
+		try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: nonExec.path)
+
+		let hiddenExec = tempBin.appendingPathComponent(".mytool-hidden")
+		try Data("#!/bin/sh\n".utf8).write(to: hiddenExec)
+		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hiddenExec.path)
+
+		let subDir = tempBin.appendingPathComponent("mytool-dir")
+		try fm.createDirectory(at: subDir, withIntermediateDirectories: true)
+
+		let found = ShellCommandService.availableExecutables(in: [tempBin.path], fileManager: fm)
+		XCTAssertEqual(found, ["mytool-alpha", "mytool-beta", "unique-cmd"])
+
+		// Unique match completes with trailing space.
+		XCTAssertEqual(
+			ShellCommandService.tabComplete(currentInput: "!uni", pathDirectories: [tempBin.path], fileManager: fm),
+			"!unique-cmd "
+		)
+
+		// Multiple matches complete to longest common prefix.
+		XCTAssertEqual(
+			ShellCommandService.tabComplete(currentInput: "!my", pathDirectories: [tempBin.path], fileManager: fm),
+			"!mytool-"
+		)
+
+		// No completion once arguments have started.
+		XCTAssertNil(
+			ShellCommandService.tabComplete(currentInput: "!uni arg", pathDirectories: [tempBin.path], fileManager: fm)
+		)
 	}
 }

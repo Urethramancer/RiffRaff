@@ -11,6 +11,7 @@ struct MicroSidebarBuilder {
 	private let clipboardHistory: ClipboardHistoryService?
 	private let workflowRunner: WorkflowRunnerService?
 	private let onOpenSettings: () -> Void
+	private let onOpenHelp: () -> Void
 	private let onReloadConfig: () -> Void
 
 	init(
@@ -22,6 +23,7 @@ struct MicroSidebarBuilder {
 		clipboardHistory: ClipboardHistoryService? = nil,
 		workflowRunner: WorkflowRunnerService? = nil,
 		onOpenSettings: @escaping () -> Void = {},
+		onOpenHelp: @escaping () -> Void = {},
 		onReloadConfig: @escaping () -> Void = {}
 	) {
 		self.configStore = configStore
@@ -32,6 +34,7 @@ struct MicroSidebarBuilder {
 		self.clipboardHistory = clipboardHistory
 		self.workflowRunner = workflowRunner
 		self.onOpenSettings = onOpenSettings
+		self.onOpenHelp = onOpenHelp
 		self.onReloadConfig = onReloadConfig
 	}
 
@@ -379,6 +382,38 @@ struct MicroSidebarBuilder {
 				)
 			}
 
+		case .shellCommand(let command):
+			if !command.isEmpty {
+				let workingDir = configStore.config.resolvedShellWorkingDirectory()
+				rawActions.append(
+					MicroSidebarAction(
+						id: "shell-run:\(command)",
+						title: "Run in Shell Window",
+						subtitle: command,
+						icon: symbolIcon("terminal.fill"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .commands
+					) {
+						commandRunner.run(command: command, in: workingDir, runInTerminal: false)
+					}
+				)
+				rawActions.append(
+					MicroSidebarAction(
+						id: "shell-term:\(command)",
+						title: "Run in Terminal.app",
+						subtitle: workingDir.path,
+						icon: symbolIcon("terminal"),
+						shortcutNumber: nil,
+						shortcutHint: nil,
+						section: .commands
+					) {
+						commandRunner.run(command: command, in: workingDir, runInTerminal: true)
+						dismissPanel()
+					}
+				)
+			}
+
 		case .utility(let utility):
 			switch utility {
 			case .calculator(let expression, let result):
@@ -422,6 +457,34 @@ struct MicroSidebarBuilder {
 						section: .actions
 					) {
 						onOpenSettings()
+					}
+				)
+			case .openHelp:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:open-help",
+						title: "Open Help Guide",
+						subtitle: "User guide & keyboard shortcuts",
+						icon: symbolIcon("questionmark.circle"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						onOpenHelp()
+					}
+				)
+			case .quitApp:
+				rawActions.append(
+					MicroSidebarAction(
+						id: "util:quit-app",
+						title: "Quit Riff-Raff",
+						subtitle: "Terminate application",
+						icon: symbolIcon("power"),
+						shortcutNumber: nil,
+						shortcutHint: "↩",
+						section: .actions
+					) {
+						NSApp.terminate(nil)
 					}
 				)
 			case .reloadConfig:
@@ -547,11 +610,16 @@ struct MicroSidebarBuilder {
 			}
 		case .runningCommand(let info):
 			processTracker?.terminateCommand(id: info.id)
+		case .shellCommand(let command):
+			guard !command.isEmpty else { return }
+			let workingDir = configStore.config.resolvedShellWorkingDirectory()
+			commandRunner.run(command: command, in: workingDir, runInTerminal: false)
 		case .keywordAction(let rule, let rawArgument, let expandedTarget):
 			executeKeyword(rule: rule, rawArgument: rawArgument, expandedTarget: expandedTarget, overrideBrowserID: nil)
 			if rule.actionKind != .shellCommand || rule.runInTerminal {
 				dismissPanel()
 			}
+
 		case .utility(let utility):
 			switch utility {
 			case .calculator(_, let result):
@@ -559,6 +627,10 @@ struct MicroSidebarBuilder {
 				dismissPanel()
 			case .openSettings:
 				onOpenSettings()
+			case .openHelp:
+				onOpenHelp()
+			case .quitApp:
+				NSApp.terminate(nil)
 			case .reloadConfig:
 				onReloadConfig()
 				dismissPanel()
@@ -598,8 +670,8 @@ struct MicroSidebarBuilder {
 			alternativeApps.openURLString(expandedTarget, browserBundleID: browserID, arguments: resolvedArgs)
 
 		case .shellCommand:
-			let home = FileManager.default.homeDirectoryForCurrentUser
-			commandRunner.run(command: expandedTarget, in: home, runInTerminal: rule.runInTerminal)
+			let workingDir = configStore.config.resolvedShellWorkingDirectory()
+			commandRunner.run(command: expandedTarget, in: workingDir, runInTerminal: rule.runInTerminal)
 
 		case .launchApp:
 			let expandedPath = NSString(string: expandedTarget).expandingTildeInPath

@@ -19,9 +19,11 @@ final class CommandRunnerService {
 	private var startTime: Date?
 	private let maxOutputCharacters = 200_000
 	private let processTracker: LaunchedProcessTracker?
+	private let configStore: ConfigStore?
 
-	init(processTracker: LaunchedProcessTracker? = nil) {
+	init(processTracker: LaunchedProcessTracker? = nil, configStore: ConfigStore? = nil) {
 		self.processTracker = processTracker
+		self.configStore = configStore
 	}
 
 	/// Returns directory commands matching `directoryURL` (marker matches first, universal rules after).
@@ -54,7 +56,15 @@ final class CommandRunnerService {
 
 		let process = Process()
 		process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-		process.arguments = ["-l", "-c", command]
+		if let customPath = configStore?.config.customCommandPathString() {
+			var env = ProcessInfo.processInfo.environment
+			env["PATH"] = customPath
+			process.environment = env
+			let escapedPath = customPath.replacingOccurrences(of: "'", with: "'\\''")
+			process.arguments = ["-l", "-c", "export PATH='\(escapedPath)'; \(command)"]
+		} else {
+			process.arguments = ["-l", "-c", command]
+		}
 		process.currentDirectoryURL = directoryURL
 
 		let pipe = Pipe()
@@ -155,9 +165,16 @@ final class CommandRunnerService {
 
 		if let command, !command.isEmpty {
 			let escapedDir = directoryURL.path.replacingOccurrences(of: "'", with: "'\\''")
+			let pathExport: String
+			if let customPath = configStore?.config.customCommandPathString() {
+				let escapedPath = customPath.replacingOccurrences(of: "'", with: "'\\''")
+				pathExport = "export PATH='\(escapedPath)'\n"
+			} else {
+				pathExport = ""
+			}
 			let scriptContent = """
 			#!/bin/zsh
-			cd '\(escapedDir)' || exit 1
+			\(pathExport)cd '\(escapedDir)' || exit 1
 			\(command)
 			"""
 			let scriptURL = FileManager.default.temporaryDirectory

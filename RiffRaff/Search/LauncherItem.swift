@@ -5,6 +5,8 @@ import Foundation
 enum UtilityAction: Equatable {
 	case calculator(expression: String, result: String)
 	case openSettings
+	case openHelp
+	case quitApp
 	case reloadConfig
 	case sleepDisplay
 	case sleepMac
@@ -21,6 +23,7 @@ enum LauncherItemKind: Equatable {
 	case clipboardEntry(ClipboardEntry)
 	case keywordAction(rule: KeywordRule, rawArgument: String, expandedTarget: String)
 	case workflowAction(rule: WorkflowRule, argument: String)
+	case shellCommand(command: String)
 	case runningCommand(LaunchedCommandInfo)
 	case utility(UtilityAction)
 }
@@ -78,6 +81,8 @@ enum QueryMode: Equatable {
 	case clipboardHistory(filter: String)
 	case keyword(rule: KeywordRule, argument: String)
 	case path(directoryURL: URL, filterPrefix: String)
+	case shellCommand(command: String)
+	case internalCommand(query: String)
 
 	var badgeTitle: String? {
 		switch self {
@@ -89,6 +94,10 @@ enum QueryMode: Equatable {
 			return rule.keyword
 		case .path:
 			return "Path"
+		case .shellCommand:
+			return "Shell"
+		case .internalCommand:
+			return "@"
 		}
 	}
 }

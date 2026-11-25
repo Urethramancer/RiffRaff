@@ -8,10 +8,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	let processTracker = LaunchedProcessTracker()
 	let clipboardHistory = ClipboardHistoryService()
 	private(set) lazy var alternativeApps = AlternativeAppsService(processTracker: processTracker)
-	private(set) lazy var commandRunner = CommandRunnerService(processTracker: processTracker)
+	private(set) lazy var commandRunner = CommandRunnerService(processTracker: processTracker, configStore: configStore)
 	private(set) lazy var workflowRunner = WorkflowRunnerService(
 		alternativeApps: alternativeApps,
-		commandRunner: commandRunner
+		commandRunner: commandRunner,
+		configStore: configStore
 	)
 	let directorySummary = DirectorySummaryService()
 
@@ -39,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		onOpenSettings: { [weak self] in
 			self?.openSettingsFromMenu(nil)
 		},
+		onOpenHelp: { [weak self] in
+			self?.openHelpFromMenu(nil)
+		},
 		onReloadConfig: { [weak self] in
 			self?.reloadConfigFile(nil)
 		}
@@ -48,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var panelController: LauncherPanelController!
 	private var statusItem: NSStatusItem?
 	private var settingsWindowController: NSWindowController?
+	private var helpWindowController: NSWindowController?
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
@@ -138,6 +143,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		window.makeKeyAndOrderFront(nil)
 	}
 
+	@objc private func openHelpFromMenu(_ sender: Any?) {
+		panelController.hide(restorePreviousApp: false)
+		NSApp.activate(ignoringOtherApps: true)
+
+		if let existing = helpWindowController {
+			existing.showWindow(nil)
+			existing.window?.makeKeyAndOrderFront(nil)
+			return
+		}
+
+		let hosting = NSHostingController(rootView: HelpView())
+		let window = NSWindow(contentViewController: hosting)
+		window.title = "Riff-Raff Help"
+		window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+		window.setContentSize(NSSize(width: 720, height: 500))
+		window.center()
+
+		let controller = NSWindowController(window: window)
+		helpWindowController = controller
+		controller.showWindow(nil)
+		window.makeKeyAndOrderFront(nil)
+	}
+
 	@objc private func revealConfigFile(_ sender: Any?) {
 		alternativeApps.revealInFinder(configStore.configFileURL)
 	}
@@ -169,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu(_:)), keyEquivalent: ",")
 		menu.addItem(settingsItem)
+		menu.addItem(NSMenuItem(title: "Riff-Raff Help", action: #selector(openHelpFromMenu(_:)), keyEquivalent: "?"))
 		menu.addItem(NSMenuItem(title: "Reveal Config File", action: #selector(revealConfigFile(_:)), keyEquivalent: ""))
 		menu.addItem(NSMenuItem(title: "Reload Config", action: #selector(reloadConfigFile(_:)), keyEquivalent: "r"))
 		menu.addItem(.separator())

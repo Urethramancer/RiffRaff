@@ -5,10 +5,16 @@ import Foundation
 final class WorkflowRunnerService {
 	private let alternativeApps: AlternativeAppsService
 	private let commandRunner: CommandRunnerService
+	private let configStore: ConfigStore?
 
-	init(alternativeApps: AlternativeAppsService, commandRunner: CommandRunnerService) {
+	init(
+		alternativeApps: AlternativeAppsService,
+		commandRunner: CommandRunnerService,
+		configStore: ConfigStore? = nil
+	) {
 		self.alternativeApps = alternativeApps
 		self.commandRunner = commandRunner
+		self.configStore = configStore
 	}
 
 	func run(workflow: WorkflowRule, targetURL: URL? = nil, queryArgument: String = "") {
@@ -23,6 +29,7 @@ final class WorkflowRunnerService {
 			return targetURL.deletingLastPathComponent()
 		}()
 
+		let customPath = configStore?.config.customCommandPathString()
 		Task.detached(priority: .userInitiated) { [weak self] in
 			guard let self else { return }
 			let startedAt = Date()
@@ -48,7 +55,11 @@ final class WorkflowRunnerService {
 						}
 					} else {
 						ranInAppShell = true
-						let result = Self.executeShellStep(command: expanded, workingDirectory: directoryURL)
+						let result = Self.executeShellStep(
+							command: expanded,
+							workingDirectory: directoryURL,
+							customPath: customPath
+						)
 						previousOutput = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
 						if !result.output.isEmpty {
 							aggregatedOutput += result.output
@@ -122,10 +133,22 @@ final class WorkflowRunnerService {
 			.replacingOccurrences(of: "{prev}", with: previousOutput)
 	}
 
-	nonisolated static func executeShellStep(command: String, workingDirectory: URL) -> (output: String, exitCode: Int32) {
+	nonisolated static func executeShellStep(
+		command: String,
+		workingDirectory: URL,
+		customPath: String? = nil
+	) -> (output: String, exitCode: Int32) {
 		let process = Process()
 		process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-		process.arguments = ["-l", "-c", command]
+		if let customPath, !customPath.isEmpty {
+			var env = ProcessInfo.processInfo.environment
+			env["PATH"] = customPath
+			process.environment = env
+			let escapedPath = customPath.replacingOccurrences(of: "'", with: "'\\''")
+			process.arguments = ["-l", "-c", "export PATH='\(escapedPath)'; \(command)"]
+		} else {
+			process.arguments = ["-l", "-c", command]
+		}
 		process.currentDirectoryURL = workingDirectory
 
 		let pipe = Pipe()

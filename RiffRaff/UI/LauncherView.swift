@@ -113,7 +113,7 @@ struct LauncherView: View {
 
 			SearchField(
 				text: $queryRouter.query,
-				placeholder: "Launch apps, files, keywords, or type ~/ path…",
+				placeholder: "Launch apps, files, !shell, @help, or ~/ path…",
 				handlers: makeKeyHandlers()
 			)
 			.frame(height: 30)
@@ -318,6 +318,17 @@ struct LauncherView: View {
 				if case .path = queryRouter.mode {
 					if let completed = PathBrowserService.tabComplete(
 						currentInput: queryRouter.query,
+						selectedItem: selectedItem
+					) {
+						queryRouter.query = completed
+					}
+					return true
+				}
+				if case .shellCommand(let command) = queryRouter.mode,
+				   !command.contains(where: { $0.isWhitespace }) {
+					if let completed = ShellCommandService.tabComplete(
+						currentInput: queryRouter.query,
+						pathDirectories: configStore.config.resolvedCommandPathDirectories(),
 						selectedItem: selectedItem
 					) {
 						queryRouter.query = completed

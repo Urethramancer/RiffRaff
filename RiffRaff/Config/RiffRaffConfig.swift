@@ -375,6 +375,9 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var includeSteamGames: Bool
 	var excludedPathPatterns: [String]
 	var workflows: [WorkflowRule]
+	var useCustomCommandPath: Bool
+	var customCommandPathDirectories: [String]
+	var shellWorkingDirectory: String
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -387,7 +390,10 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		clipboardKeyword: String = "cb",
 		includeSteamGames: Bool = true,
 		excludedPathPatterns: [String] = RiffRaffConfig.defaultExcludedPathPatterns,
-		workflows: [WorkflowRule] = []
+		workflows: [WorkflowRule] = [],
+		useCustomCommandPath: Bool = false,
+		customCommandPathDirectories: [String] = RiffRaffConfig.defaultCustomPathDirectories,
+		shellWorkingDirectory: String = "~"
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -400,6 +406,9 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.includeSteamGames = includeSteamGames
 		self.excludedPathPatterns = excludedPathPatterns
 		self.workflows = workflows
+		self.useCustomCommandPath = useCustomCommandPath
+		self.customCommandPathDirectories = customCommandPathDirectories
+		self.shellWorkingDirectory = shellWorkingDirectory
 	}
 
 	init(from decoder: Decoder) throws {
@@ -416,6 +425,67 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		includeSteamGames = try container.decodeIfPresent(Bool.self, forKey: .includeSteamGames) ?? defaults.includeSteamGames
 		excludedPathPatterns = try container.decodeIfPresent([String].self, forKey: .excludedPathPatterns) ?? defaults.excludedPathPatterns
 		workflows = try container.decodeIfPresent([WorkflowRule].self, forKey: .workflows) ?? defaults.workflows
+		useCustomCommandPath = try container.decodeIfPresent(Bool.self, forKey: .useCustomCommandPath) ?? defaults.useCustomCommandPath
+		customCommandPathDirectories = try container.decodeIfPresent([String].self, forKey: .customCommandPathDirectories) ?? defaults.customCommandPathDirectories
+		shellWorkingDirectory = try container.decodeIfPresent(String.self, forKey: .shellWorkingDirectory) ?? defaults.shellWorkingDirectory
+	}
+
+	static let defaultCustomPathDirectories: [String] = [
+		"/opt/homebrew/bin",
+		"/opt/homebrew/sbin",
+		"/usr/local/bin",
+		"/usr/bin",
+		"/bin",
+		"/usr/sbin",
+		"/sbin",
+		"~/.local/bin",
+		"~/go/bin"
+	]
+
+	/// Returns the ordered list of directories to search for command executables.
+	func resolvedCommandPathDirectories(
+		environment: [String: String] = ProcessInfo.processInfo.environment
+	) -> [String] {
+		let rawDirectories: [String]
+		if useCustomCommandPath {
+			rawDirectories = customCommandPathDirectories
+		} else {
+			let envPath = environment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+			rawDirectories = envPath.split(separator: ":").map(String.init)
+		}
+
+		var seen = Set<String>()
+		var resolved: [String] = []
+		for entry in rawDirectories {
+			let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard !trimmed.isEmpty else { continue }
+			let expanded = NSString(string: trimmed).expandingTildeInPath
+			if seen.insert(expanded).inserted {
+				resolved.append(expanded)
+			}
+		}
+		return resolved
+	}
+
+	/// Returns the `PATH` string to inject into subprocesses when custom `PATH` mode is active.
+	func customCommandPathString() -> String? {
+		guard useCustomCommandPath else { return nil }
+		let dirs = resolvedCommandPathDirectories()
+		guard !dirs.isEmpty else { return nil }
+		return dirs.joined(separator: ":")
+	}
+
+	/// Resolves the configured shell working directory, falling back to `$HOME`.
+	func resolvedShellWorkingDirectory(fileManager: FileManager = .default) -> URL {
+		let home = fileManager.homeDirectoryForCurrentUser
+		let trimmed = shellWorkingDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else { return home }
+		let expanded = NSString(string: trimmed).expandingTildeInPath
+		var isDir: ObjCBool = false
+		if fileManager.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue {
+			return URL(fileURLWithPath: expanded, isDirectory: true)
+		}
+		return home
 	}
 
 	static let defaultExcludedPathPatterns: [String] = [
