@@ -83,8 +83,10 @@ final class WorkflowRunnerService {
 						let appURL = URL(fileURLWithPath: (expanded as NSString).expandingTildeInPath)
 						if FileManager.default.fileExists(atPath: appURL.path) {
 							self.alternativeApps.open(appURL)
-						} else if let byName = NSWorkspace.shared.fullPath(forApplication: expanded) {
-							self.alternativeApps.open(URL(fileURLWithPath: byName))
+						} else if let byBundleID = NSWorkspace.shared.urlForApplication(withBundleIdentifier: expanded) {
+							self.alternativeApps.open(byBundleID)
+						} else if let byName = Self.findApplicationURL(named: expanded) {
+							self.alternativeApps.open(byName)
 						}
 					}
 
@@ -103,17 +105,39 @@ final class WorkflowRunnerService {
 
 			if ranInAppShell {
 				let elapsed = Date().timeIntervalSince(startedAt)
+				let finalOutput = aggregatedOutput
+				let finalExitCode = lastExitCode
 				await MainActor.run {
 					self.commandRunner.showCustomOutput(
 						title: "Workflow: \(workflow.name)",
 						workingDirectory: directoryURL,
-						output: aggregatedOutput,
-						exitCode: lastExitCode,
+						output: finalOutput,
+						exitCode: finalExitCode,
 						duration: elapsed
 					)
 				}
 			}
 		}
+	}
+
+	private static func findApplicationURL(named name: String, fileManager: FileManager = .default) -> URL? {
+		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else { return nil }
+		let bundleName = trimmed.hasSuffix(".app") ? trimmed : "\(trimmed).app"
+		let searchDirs = [
+			"/Applications",
+			"/System/Applications",
+			"/System/Applications/Utilities",
+			"~/Applications"
+		]
+		for dir in searchDirs {
+			let expandedDir = NSString(string: dir).expandingTildeInPath
+			let candidate = URL(fileURLWithPath: expandedDir).appendingPathComponent(bundleName)
+			if fileManager.fileExists(atPath: candidate.path) {
+				return candidate
+			}
+		}
+		return nil
 	}
 
 	nonisolated static func substitutePlaceholders(
