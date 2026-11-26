@@ -145,6 +145,30 @@ private struct GeneralSettingsTab: View {
 				}
 			}
 
+			Section("Running App Shortcuts") {
+				Toggle(
+					"Confirm Quit (⌘Q)",
+					isOn: Binding(
+						get: { configStore.config.confirmAppQuit },
+						set: { newValue in
+							configStore.config.confirmAppQuit = newValue
+							configStore.save()
+						}
+					)
+				)
+
+				Toggle(
+					"Confirm sending SIGKILL (⌘K)",
+					isOn: Binding(
+						get: { configStore.config.confirmAppForceQuit },
+						set: { newValue in
+							configStore.config.confirmAppForceQuit = newValue
+							configStore.save()
+						}
+					)
+				)
+			}
+
 			Section("Configuration File") {
 				LabeledContent("Path") {
 					Text(configStore.configFileURL.path)

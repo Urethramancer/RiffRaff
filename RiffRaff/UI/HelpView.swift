@@ -81,7 +81,7 @@ struct HelpView: View {
 			topicHeader("Searching Apps, Files & Games", subtitle: "Instant fuzzy matching with usage-frequency ranking.")
 			helpCard("Applications & Aliases") {
 				bullet("Type any part of an app name or common alias (such as vsc for Visual Studio Code).")
-				bullet("Apps already running show a status badge and include Hide, Quit, and Force Quit actions in the micro-sidebar.")
+				bullet("Apps already running show a status badge and support ⌘Q (Quit), ⌘H (Hide), and ⌘K (Force Quit / SIGKILL).")
 				bullet("Add extra application folders (such as Unity editors) in Settings → Search.")
 			}
 			helpCard("Files, Steam & Path Exclusions") {

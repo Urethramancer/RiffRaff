@@ -366,6 +366,8 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertEqual(decoded.shellWorkingDirectory, "~")
 		XCTAssertEqual(decoded.uiScalePercent, 100)
 		XCTAssertEqual(decoded.searchFieldScalePercent, 100)
+		XCTAssertTrue(decoded.confirmAppQuit)
+		XCTAssertTrue(decoded.confirmAppForceQuit)
 	}
 
 	func testUIScaleClampingAndFactor() {

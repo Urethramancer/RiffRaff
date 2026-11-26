@@ -73,7 +73,7 @@ struct MicroSidebarBuilder {
 							subtitle: "Running",
 							icon: symbolIcon("eye.slash"),
 							shortcutNumber: nil,
-							shortcutHint: nil,
+							shortcutHint: "⌘H",
 							section: .actions
 						) {
 							runningApp.hide()
@@ -87,11 +87,10 @@ struct MicroSidebarBuilder {
 							subtitle: "Terminate gracefully",
 							icon: symbolIcon("xmark.circle"),
 							shortcutNumber: nil,
-							shortcutHint: nil,
+							shortcutHint: "⌘Q",
 							section: .actions
 						) {
-							runningApp.terminate()
-							dismissPanel()
+							performQuit(app: runningApp, appName: item.title, force: false, dismissPanel: dismissPanel)
 						}
 					)
 					rawActions.append(
@@ -101,11 +100,10 @@ struct MicroSidebarBuilder {
 							subtitle: "SIGKILL",
 							icon: symbolIcon("exclamationmark.octagon"),
 							shortcutNumber: nil,
-							shortcutHint: nil,
+							shortcutHint: "⌘K",
 							section: .actions
 						) {
-							runningApp.forceTerminate()
-							dismissPanel()
+							performQuit(app: runningApp, appName: item.title, force: true, dismissPanel: dismissPanel)
 						}
 					)
 				}
@@ -569,9 +567,19 @@ struct MicroSidebarBuilder {
 			rawActions.filter { $0.section == section }
 		}
 
-		// Assign direct keyboard shortcuts ⌘1...⌘9 sequentially
-		return orderedActions.enumerated().map { index, action in
-			let number = index < 9 ? index + 1 : nil
+		// Assign direct keyboard shortcuts ⌘1...⌘9 sequentially, skipping actions with dedicated shortcuts (⌘H/⌘Q/⌘K).
+		var nextNumber = 1
+		return orderedActions.map { action in
+			let hasDedicatedAppShortcut = action.id.hasPrefix("app-hide:")
+				|| action.id.hasPrefix("app-quit:")
+				|| action.id.hasPrefix("app-force-quit:")
+			let number: Int?
+			if !hasDedicatedAppShortcut && nextNumber <= 9 {
+				number = nextNumber
+				nextNumber += 1
+			} else {
+				number = nil
+			}
 			return MicroSidebarAction(
 				id: action.id,
 				title: action.title,
@@ -583,6 +591,36 @@ struct MicroSidebarBuilder {
 				perform: action.perform
 			)
 		}
+	}
+
+	private func performQuit(
+		app: NSRunningApplication,
+		appName: String,
+		force: Bool,
+		dismissPanel: @escaping () -> Void
+	) {
+		let shouldConfirm = force ? configStore.config.confirmAppForceQuit : configStore.config.confirmAppQuit
+		if shouldConfirm {
+			NSApp.activate(ignoringOtherApps: true)
+			let alert = NSAlert()
+			alert.alertStyle = force ? .warning : .informational
+			alert.messageText = force ? "Force Quit \(appName) (SIGKILL)?" : "Quit \(appName)?"
+			alert.informativeText = force
+				? "Unsaved changes in \(appName) will be lost."
+				: "Send a quit request to \(appName)."
+			alert.addButton(withTitle: force ? "Force Quit" : "Quit")
+			let cancel = alert.addButton(withTitle: "Cancel")
+			cancel.keyEquivalent = "\u{1b}"
+			guard alert.runModal() == .alertFirstButtonReturn else {
+				return
+			}
+		}
+		if force {
+			app.forceTerminate()
+		} else {
+			app.terminate()
+		}
+		dismissPanel()
 	}
 
 	func executePrimary(item: LauncherItem, dismissPanel: @escaping () -> Void) {

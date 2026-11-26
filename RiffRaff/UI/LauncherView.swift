@@ -417,6 +417,24 @@ struct LauncherView: View {
 						QuickLookController.shared.preview(url: url)
 						return true
 					}
+				case "q":
+					if item.kind == .application,
+					   let action = sidebarActions.first(where: { $0.id.hasPrefix("app-quit:") }) {
+						action.perform()
+						return true
+					}
+				case "h":
+					if item.kind == .application,
+					   let action = sidebarActions.first(where: { $0.id.hasPrefix("app-hide:") }) {
+						action.perform()
+						return true
+					}
+				case "k":
+					if item.kind == .application,
+					   let action = sidebarActions.first(where: { $0.id.hasPrefix("app-force-quit:") }) {
+						action.perform()
+						return true
+					}
 				default:
 					break
 				}

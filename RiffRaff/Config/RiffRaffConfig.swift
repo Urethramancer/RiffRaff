@@ -380,6 +380,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var shellWorkingDirectory: String
 	var uiScalePercent: Int
 	var searchFieldScalePercent: Int
+	var confirmAppQuit: Bool
+	var confirmAppForceQuit: Bool
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -397,7 +399,9 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		customCommandPathDirectories: [String] = RiffRaffConfig.defaultCustomPathDirectories,
 		shellWorkingDirectory: String = "~",
 		uiScalePercent: Int = 100,
-		searchFieldScalePercent: Int = 100
+		searchFieldScalePercent: Int = 100,
+		confirmAppQuit: Bool = true,
+		confirmAppForceQuit: Bool = true
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -415,6 +419,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.shellWorkingDirectory = shellWorkingDirectory
 		self.uiScalePercent = Self.clampedUIScalePercent(uiScalePercent)
 		self.searchFieldScalePercent = Self.clampedUIScalePercent(searchFieldScalePercent)
+		self.confirmAppQuit = confirmAppQuit
+		self.confirmAppForceQuit = confirmAppForceQuit
 	}
 
 	init(from decoder: Decoder) throws {
@@ -438,6 +444,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		uiScalePercent = Self.clampedUIScalePercent(rawScale)
 		let rawFieldScale = try container.decodeIfPresent(Int.self, forKey: .searchFieldScalePercent) ?? defaults.searchFieldScalePercent
 		searchFieldScalePercent = Self.clampedUIScalePercent(rawFieldScale)
+		confirmAppQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppQuit) ?? defaults.confirmAppQuit
+		confirmAppForceQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppForceQuit) ?? defaults.confirmAppForceQuit
 	}
 
 	static let supportedUIScalePercents: [Int] = [100, 125, 150, 175, 200, 225, 250]
