@@ -4,6 +4,7 @@ import Foundation
 /// Registers and listens for a global Carbon hotkey without requiring Accessibility permissions.
 final class HotKeyManager {
 	private var hotKeyRef: EventHotKeyRef?
+	private var registeredShortcut: HotKeyShortcut?
 	private var eventHandlerRef: EventHandlerRef?
 	var onTrigger: (() -> Void)?
 
@@ -21,8 +22,12 @@ final class HotKeyManager {
 		}
 	}
 
-	func register(_ shortcut: HotKeyShortcut) {
-		unregister()
+	@discardableResult
+	func register(_ shortcut: HotKeyShortcut) -> Bool {
+		if shortcut == registeredShortcut { return true }
+
+		// Keep the previous registration active until Carbon accepts the new one.
+		var newRef: EventHotKeyRef?
 
 		let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: 1)
 		let status = RegisterEventHotKey(
@@ -31,18 +36,24 @@ final class HotKeyManager {
 			hotKeyID,
 			GetApplicationEventTarget(),
 			0,
-			&hotKeyRef
+			&newRef
 		)
 
-		if status != noErr {
+		guard status == noErr, let newRef else {
 			NSLog("RiffRaff: RegisterEventHotKey failed with status %d", status)
+			return false
 		}
+		unregister()
+		hotKeyRef = newRef
+		registeredShortcut = shortcut
+		return true
 	}
 
 	func unregister() {
 		if let hotKeyRef {
 			UnregisterEventHotKey(hotKeyRef)
 			self.hotKeyRef = nil
+			registeredShortcut = nil
 		}
 	}
 

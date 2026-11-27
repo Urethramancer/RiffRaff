@@ -10,7 +10,8 @@ struct MicroSidebarBuilder {
 	private let processTracker: LaunchedProcessTracker?
 	private let clipboardHistory: ClipboardHistoryService?
 	private let workflowRunner: WorkflowRunnerService?
-	private let onOpenSettings: () -> Void
+	private let feedback: LauncherFeedback
+	private let onOpenSettings: (SettingsTab) -> Void
 	private let onOpenHelp: () -> Void
 	private let onReloadConfig: () -> Void
 
@@ -22,7 +23,8 @@ struct MicroSidebarBuilder {
 		processTracker: LaunchedProcessTracker? = nil,
 		clipboardHistory: ClipboardHistoryService? = nil,
 		workflowRunner: WorkflowRunnerService? = nil,
-		onOpenSettings: @escaping () -> Void = {},
+		feedback: LauncherFeedback = LauncherFeedback(),
+		onOpenSettings: @escaping (SettingsTab) -> Void = { _ in },
 		onOpenHelp: @escaping () -> Void = {},
 		onReloadConfig: @escaping () -> Void = {}
 	) {
@@ -33,6 +35,7 @@ struct MicroSidebarBuilder {
 		self.processTracker = processTracker
 		self.clipboardHistory = clipboardHistory
 		self.workflowRunner = workflowRunner
+		self.feedback = feedback
 		self.onOpenSettings = onOpenSettings
 		self.onOpenHelp = onOpenHelp
 		self.onReloadConfig = onReloadConfig
@@ -65,55 +68,28 @@ struct MicroSidebarBuilder {
 				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
 				rawActions.append(copyPathAction(for: url))
 
-				if let runningApp = processTracker?.runningApplication(forAppURL: url) {
-					rawActions.append(
-						MicroSidebarAction(
-							id: "app-hide:\(url.path)",
-							title: "Hide \(item.title)",
-							subtitle: "Running",
-							icon: symbolIcon("eye.slash"),
-							shortcutNumber: nil,
-							shortcutHint: "⌘H",
-							section: .actions
-						) {
-							runningApp.hide()
-							dismissPanel()
-						}
-					)
-					rawActions.append(
-						MicroSidebarAction(
-							id: "app-quit:\(url.path)",
-							title: "Quit \(item.title)",
-							subtitle: "Terminate gracefully",
-							icon: symbolIcon("xmark.circle"),
-							shortcutNumber: nil,
-							shortcutHint: "⌘Q",
-							section: .actions
-						) {
-							performQuit(app: runningApp, appName: item.title, force: false, dismissPanel: dismissPanel)
-						}
-					)
-					rawActions.append(
-						MicroSidebarAction(
-							id: "app-force-quit:\(url.path)",
-							title: "Force Quit \(item.title)",
-							subtitle: "SIGKILL",
-							icon: symbolIcon("exclamationmark.octagon"),
-							shortcutNumber: nil,
-							shortcutHint: "⌘K",
-							section: .actions
-						) {
-							performQuit(app: runningApp, appName: item.title, force: true, dismissPanel: dismissPanel)
-						}
-					)
+				if let runningApp = processTracker?.runningApplication(forAppURL: url),
+				   let identity = AppInstance(runningApp) {
+					rawActions += appActions(for: identity, name: item.title)
 				}
+			}
+
+		case .runningApp(let identity):
+			rawActions += appActions(for: identity, name: item.title)
+			rawActions.append(MicroSidebarAction(id: "app-activate:\(identity.pid)", title: "Activate \(item.title)",
+				subtitle: nil, icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
+				executePrimary(item: item, dismissPanel: dismissPanel)
+			})
+			if let url = identity.bundleURL {
+				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
+				rawActions.append(copyPathAction(for: url))
 			}
 
 		case .file:
 			if let url = item.url {
-				let matchingWorkflows = configStore.config.workflows.filter { $0.matchesFile(at: url) }
+				let matchingWorkflows = orderedWorkflows().filter { $0.matchesFile(at: url) }
 				for workflow in matchingWorkflows {
-					rawActions.append(workflowSidebarAction(workflow, targetURL: url, dismissPanel: dismissPanel))
+					rawActions += workflowActions(workflow, targetURL: url)
 				}
 
 				rawActions.append(
@@ -158,22 +134,27 @@ struct MicroSidebarBuilder {
 
 		case .directory:
 			if let url = item.url {
-				let matchedCommands = commandRunner.matchingCommands(
-					for: url,
-					rules: configStore.config.directoryCommands
-				)
-				for rule in matchedCommands {
+				let now = Date()
+				let matchedCommands = commandRunner.matchingCommandEvidence(for: url, rules: configStore.config.directoryCommands).sorted { a, b in
+					if a.0.hasFilters != b.0.hasFilters { return a.0.hasFilters }
+					let aScore = usageTracker.scoreBonus(for: "directory-command:\(a.0.id)", now: now)
+					let bScore = usageTracker.scoreBonus(for: "directory-command:\(b.0.id)", now: now)
+					if aScore != bScore { return aScore > bScore }
+					if a.0.name != b.0.name { return a.0.name < b.0.name }
+					return a.0.id.uuidString < b.0.id.uuidString
+				}
+				for (rule, evidence) in matchedCommands {
 					rawActions.append(
 						MicroSidebarAction(
 							id: "cmd:\(rule.id.uuidString):\(url.path)",
 							title: rule.name,
-							subtitle: rule.command,
+							subtitle: "\(rule.command)\n\(url.path)\n\(rule.runInTerminal ? "Terminal" : "In-App Output")  •  \(evidence.isEmpty ? "All folders" : evidence.joined(separator: "  •  "))",
 							icon: symbolIcon("hammer.fill"),
 							shortcutNumber: nil,
 							shortcutHint: nil,
-							section: .commands
+							section: .directoryCommands
 						) {
-							usageTracker.recordUse(for: url.path)
+							usageTracker.recordUse(for: "directory-command:\(rule.id)")
 							commandRunner.run(command: rule.command, in: url, runInTerminal: rule.runInTerminal)
 							if rule.runInTerminal {
 								dismissPanel()
@@ -182,9 +163,9 @@ struct MicroSidebarBuilder {
 					)
 				}
 
-				let matchingWorkflows = configStore.config.workflows.filter { $0.matchesDirectory(at: url) }
+				let matchingWorkflows = orderedWorkflows().filter { $0.matchesDirectory(at: url) }
 				for workflow in matchingWorkflows {
-					rawActions.append(workflowSidebarAction(workflow, targetURL: url, dismissPanel: dismissPanel))
+					rawActions += workflowActions(workflow, targetURL: url)
 				}
 
 				rawActions.append(
@@ -240,7 +221,7 @@ struct MicroSidebarBuilder {
 						section: .actions
 					) {
 						usageTracker.recordUse(for: url.absoluteString)
-						NSWorkspace.shared.open(url)
+						alternativeApps.open(url)
 						dismissPanel()
 					}
 				)
@@ -289,23 +270,7 @@ struct MicroSidebarBuilder {
 			)
 
 		case .workflowAction(let rule, let argument):
-			rawActions.append(
-				MicroSidebarAction(
-					id: "wf-run:\(rule.id.uuidString)",
-					title: "Run \(rule.name)",
-					subtitle: "\(rule.steps.count) steps",
-					icon: symbolIcon("flowchart"),
-					shortcutNumber: nil,
-					shortcutHint: "↩",
-					section: .actions
-				) {
-					workflowRunner?.run(workflow: rule, targetURL: nil, queryArgument: argument)
-					let hasInAppShell = rule.steps.contains { $0.kind == .shellCommand && !$0.runInTerminal }
-					if !hasInAppShell {
-						dismissPanel()
-					}
-				}
-			)
+			rawActions += workflowActions(rule, argument: argument)
 
 		case .runningCommand(let info):
 			rawActions.append(
@@ -382,7 +347,7 @@ struct MicroSidebarBuilder {
 
 		case .shellCommand(let command):
 			if !command.isEmpty {
-				let workingDir = configStore.config.resolvedShellWorkingDirectory()
+				let workingDir = item.url ?? configStore.config.resolvedShellWorkingDirectory()
 				rawActions.append(
 					MicroSidebarAction(
 						id: "shell-run:\(command)",
@@ -443,7 +408,7 @@ struct MicroSidebarBuilder {
 						dismissPanel()
 					}
 				)
-			case .openSettings:
+			case .openSettings(let tab):
 				rawActions.append(
 					MicroSidebarAction(
 						id: "util:open-settings",
@@ -454,7 +419,7 @@ struct MicroSidebarBuilder {
 						shortcutHint: "⌘,",
 						section: .actions
 					) {
-						onOpenSettings()
+						onOpenSettings(tab)
 					}
 				)
 			case .openHelp:
@@ -497,7 +462,6 @@ struct MicroSidebarBuilder {
 						section: .actions
 					) {
 						onReloadConfig()
-						dismissPanel()
 					}
 				)
 			case .sleepDisplay:
@@ -530,20 +494,13 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
 					}
 				)
-			case .runningApps:
-				rawActions.append(
-					MicroSidebarAction(
-						id: "util:running-apps",
-						title: "Show Running Apps",
-						subtitle: nil,
-						icon: symbolIcon("app.badge.checkmark"),
-						shortcutNumber: nil,
-						shortcutHint: "↩",
-						section: .actions
-					) {
-						dismissPanel()
-					}
-				)
+			case .hideOthers, .killAll:
+				rawActions.append(MicroSidebarAction(id: item.id, title: item.title, subtitle: item.subtitle,
+					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
+					executePrimary(item: item, dismissPanel: dismissPanel)
+				})
+			case .showProcesses, .invalidPreferences:
+				break
 			case .clearClipboardHistory:
 				rawActions.append(
 					MicroSidebarAction(
@@ -593,38 +550,66 @@ struct MicroSidebarBuilder {
 		}
 	}
 
-	private func performQuit(
-		app: NSRunningApplication,
-		appName: String,
-		force: Bool,
-		dismissPanel: @escaping () -> Void
-	) {
-		let shouldConfirm = force ? configStore.config.confirmAppForceQuit : configStore.config.confirmAppQuit
-		if shouldConfirm {
-			NSApp.activate(ignoringOtherApps: true)
-			let alert = NSAlert()
-			alert.alertStyle = force ? .warning : .informational
-			alert.messageText = force ? "Force Quit \(appName) (SIGKILL)?" : "Quit \(appName)?"
-			alert.informativeText = force
-				? "Unsaved changes in \(appName) will be lost."
-				: "Send a quit request to \(appName)."
-			alert.addButton(withTitle: force ? "Force Quit" : "Quit")
-			let cancel = alert.addButton(withTitle: "Cancel")
-			cancel.keyEquivalent = "\u{1b}"
-			guard alert.runModal() == .alertFirstButtonReturn else {
+	private func appActions(for instance: AppInstance, name: String) -> [MicroSidebarAction] {
+		guard let app = instance.resolve(), instance.pid != ProcessInfo.processInfo.processIdentifier else { return [] }
+		var actions: [MicroSidebarAction] = []
+		if app.activationPolicy == .regular && !app.isHidden {
+			actions.append(MicroSidebarAction(id: "app-hide:\(instance.pid)", title: "Hide \(name)",
+				subtitle: nil, icon: symbolIcon("eye.slash"), shortcutNumber: nil, shortcutHint: "⌘H", section: .actions) {
+				if let live = instance.resolve() {
+					feedback.show(live.hide() ? "\(name): Hide request accepted" : "\(name): Hide request declined")
+				} else {
+					feedback.show("\(name) has exited.")
+				}
+			})
+		}
+		for force in [false, true] {
+			actions.append(MicroSidebarAction(id: force ? "app-force-quit:\(instance.pid)" : "app-quit:\(instance.pid)",
+				title: force ? "Force Quit \(name)" : "Quit \(name)", subtitle: "PID \(instance.pid)",
+				icon: symbolIcon(force ? "exclamationmark.octagon" : "xmark.circle"), shortcutNumber: nil,
+				shortcutHint: force ? "⌘K" : "⌘Q", section: .actions) {
+				let requiresConfirmation = force ? configStore.config.confirmAppForceQuit : configStore.config.confirmAppQuit
+				if requiresConfirmation {
+					let title = force ? "Force quit" : "Quit"
+					feedback.confirm("\(title) \(name) (\(instance.pid))?") {
+						feedback.requestExit(for: [instance], force: force)
+					}
+				} else {
+					feedback.requestExit(for: [instance], force: force)
+				}
+			})
+		}
+		return actions
+	}
+
+	private func confirmBulkExit() {
+		guard let processTracker else { return }
+		let apps = processTracker.liveTrackedApps()
+		guard !apps.isEmpty else {
+			feedback.show("No apps started by Riff-Raff are still running.")
+			return
+		}
+		let targets = apps.compactMap(AppInstance.init)
+		let names = apps.map { "\($0.localizedName ?? "App") (\($0.processIdentifier))" }
+		feedback.confirm((["Force quit these apps?"] + names).joined(separator: "\n")) {
+			let live = Set(processTracker.liveTrackedApps().compactMap(AppInstance.init))
+			let remaining = LaunchedProcessTracker.revalidatedTargets(targets, tracked: processTracker.launchedInstances, live: live)
+			guard !remaining.isEmpty else {
+				feedback.show("The selected apps have already exited.")
 				return
 			}
+			feedback.requestExit(for: remaining, force: true)
 		}
-		if force {
-			app.forceTerminate()
-		} else {
-			app.terminate()
-		}
-		dismissPanel()
 	}
 
 	func executePrimary(item: LauncherItem, dismissPanel: @escaping () -> Void) {
 		switch item.kind {
+		case .runningApp(let identity):
+			if let app = identity.resolve() {
+				if app.activate() { dismissPanel() }
+			} else {
+				feedback.show("\(item.title) has exited.")
+			}
 		case .application, .file, .directory:
 			if let url = item.url {
 				usageTracker.recordUse(for: url.path)
@@ -634,7 +619,7 @@ struct MicroSidebarBuilder {
 		case .steamGame:
 			if let url = item.url {
 				usageTracker.recordUse(for: url.absoluteString)
-				NSWorkspace.shared.open(url)
+				alternativeApps.open(url)
 				dismissPanel()
 			}
 		case .clipboardEntry(let entry):
@@ -642,15 +627,11 @@ struct MicroSidebarBuilder {
 			dismissPanel()
 		case .workflowAction(let rule, let argument):
 			workflowRunner?.run(workflow: rule, targetURL: nil, queryArgument: argument)
-			let hasInAppShell = rule.steps.contains { $0.kind == .shellCommand && !$0.runInTerminal }
-			if !hasInAppShell {
-				dismissPanel()
-			}
 		case .runningCommand(let info):
 			processTracker?.terminateCommand(id: info.id)
 		case .shellCommand(let command):
 			guard !command.isEmpty else { return }
-			let workingDir = configStore.config.resolvedShellWorkingDirectory()
+			let workingDir = item.url ?? configStore.config.resolvedShellWorkingDirectory()
 			commandRunner.run(command: command, in: workingDir, runInTerminal: false)
 		case .keywordAction(let rule, let rawArgument, let expandedTarget):
 			executeKeyword(rule: rule, rawArgument: rawArgument, expandedTarget: expandedTarget, overrideBrowserID: nil)
@@ -663,23 +644,27 @@ struct MicroSidebarBuilder {
 			case .calculator(_, let result):
 				alternativeApps.copyString(result)
 				dismissPanel()
-			case .openSettings:
-				onOpenSettings()
+			case .openSettings(let tab):
+				onOpenSettings(tab)
 			case .openHelp:
 				onOpenHelp()
 			case .quitApp:
 				NSApp.terminate(nil)
 			case .reloadConfig:
 				onReloadConfig()
-				dismissPanel()
 			case .sleepDisplay:
 				dismissPanel()
 				runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 			case .sleepMac:
 				dismissPanel()
 				runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
-			case .runningApps:
-				dismissPanel()
+			case .hideOthers:
+				let count = processTracker?.hideOtherApps() ?? 0
+				feedback.show(count == 1 ? "Hidden 1 app." : "Hidden \(count) apps.")
+			case .killAll:
+				confirmBulkExit()
+			case .showProcesses, .invalidPreferences:
+				break
 			case .clearClipboardHistory:
 				clipboardHistory?.clearHistory()
 				dismissPanel()
@@ -700,6 +685,7 @@ struct MicroSidebarBuilder {
 		expandedTarget: String,
 		overrideBrowserID: String?
 	) {
+		usageTracker.recordUse(for: "keyword:\(rule.id)")
 		let resolvedArgs = rule.resolvedArguments(target: expandedTarget, rawQuery: rawArgument)
 
 		switch rule.actionKind {
@@ -761,27 +747,30 @@ struct MicroSidebarBuilder {
 		}
 	}
 
-	private func workflowSidebarAction(
-		_ workflow: WorkflowRule,
-		targetURL: URL,
-		dismissPanel: @escaping () -> Void
-	) -> MicroSidebarAction {
-		MicroSidebarAction(
-			id: "wf:\(workflow.id.uuidString):\(targetURL.path)",
-			title: workflow.name,
-			subtitle: "\(workflow.steps.count) step\(workflow.steps.count == 1 ? "" : "s")",
-			icon: symbolIcon("flowchart"),
-			shortcutNumber: nil,
-			shortcutHint: nil,
-			section: .commands
-		) {
-			usageTracker.recordUse(for: targetURL.path)
-			workflowRunner?.run(workflow: workflow, targetURL: targetURL)
-			let hasInAppShell = workflow.steps.contains { $0.kind == .shellCommand && !$0.runInTerminal }
-			if !hasInAppShell {
-				dismissPanel()
-			}
+	private func orderedWorkflows() -> [WorkflowRule] {
+		let now = Date()
+		return configStore.config.workflows.sorted {
+			let a = usageTracker.scoreBonus(for: "workflow:\($0.id)", now: now)
+			let b = usageTracker.scoreBonus(for: "workflow:\($1.id)", now: now)
+			if a != b { return a > b }
+			if $0.name != $1.name { return $0.name < $1.name }
+			return $0.id.uuidString < $1.id.uuidString
 		}
+	}
+
+	private func workflowActions(_ workflow: WorkflowRule, targetURL: URL? = nil, argument: String = "") -> [MicroSidebarAction] {
+		[
+			MicroSidebarAction(id: "wf-run:\(workflow.id)", title: "Run \(workflow.name)",
+				subtitle: "\(workflow.steps.count) steps", icon: symbolIcon("flowchart"), shortcutNumber: nil,
+				shortcutHint: targetURL == nil ? "↩" : nil, section: .workflows) {
+				workflowRunner?.run(workflow: workflow, targetURL: targetURL, queryArgument: argument)
+			},
+			MicroSidebarAction(id: "wf-preview:\(workflow.id)", title: "Preview Workflow",
+				subtitle: workflow.name, icon: symbolIcon("list.bullet.rectangle"), shortcutNumber: nil,
+				shortcutHint: nil, section: .workflows) {
+				workflowRunner?.preview(workflow: workflow, targetURL: targetURL, queryArgument: argument)
+			}
+		]
 	}
 
 	private func trashAction(for url: URL, dismissPanel: @escaping () -> Void) -> MicroSidebarAction {

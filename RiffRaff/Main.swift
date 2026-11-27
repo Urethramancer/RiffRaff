@@ -6,10 +6,7 @@ struct RiffRaffApp: App {
 
 	var body: some Scene {
 		Settings {
-			SettingsView(
-				configStore: appDelegate.configStore,
-				hotKeyManager: appDelegate.hotKeyManager
-			)
+			appDelegate.makeSettingsView()
 		}
 	}
 }

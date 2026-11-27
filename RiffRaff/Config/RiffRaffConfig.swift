@@ -183,14 +183,12 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 	var requireAllMarkers: Bool
 	var command: String
 	var runInTerminal: Bool
+	var directoryNames: [String]? = nil
+	var childFileExtensions: [String]? = nil
 
 	enum CodingKeys: String, CodingKey {
-		case id
-		case name
-		case markerFiles
-		case requireAllMarkers
-		case command
-		case runInTerminal
+		case id, name, markerFiles, requireAllMarkers, command, runInTerminal
+		case directoryNames, childFileExtensions
 	}
 
 	init(
@@ -199,7 +197,9 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 		markerFiles: [String] = [],
 		requireAllMarkers: Bool = false,
 		command: String,
-		runInTerminal: Bool = false
+		runInTerminal: Bool = false,
+		directoryNames: [String]? = nil,
+		childFileExtensions: [String]? = nil
 	) {
 		self.id = id
 		self.name = name
@@ -207,6 +207,8 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 		self.requireAllMarkers = requireAllMarkers
 		self.command = command
 		self.runInTerminal = runInTerminal
+		self.directoryNames = directoryNames
+		self.childFileExtensions = childFileExtensions
 	}
 
 	init(from decoder: Decoder) throws {
@@ -217,37 +219,59 @@ nonisolated struct DirectoryCommandRule: Codable, Identifiable, Equatable, Senda
 		requireAllMarkers = try container.decodeIfPresent(Bool.self, forKey: .requireAllMarkers) ?? false
 		command = try container.decode(String.self, forKey: .command)
 		runInTerminal = try container.decode(Bool.self, forKey: .runInTerminal)
+		directoryNames = try container.decodeIfPresent([String].self, forKey: .directoryNames)
+		childFileExtensions = try container.decodeIfPresent([String].self, forKey: .childFileExtensions)
 	}
 
-	/// Returns true when `markerFiles` is empty, or when either all markers (`requireAllMarkers`)
-	/// or at least one marker exists inside `directoryURL`. Markers starting with `*.` match any
-	/// non-hidden, non-directory entry with that path extension.
-	func matchesDirectory(at directoryURL: URL, fileManager: FileManager = .default) -> Bool {
-		guard !markerFiles.isEmpty else { return true }
-		let directoryEntries: [String]? = markerFiles.contains(where: { $0.hasPrefix("*.") })
-			? (try? fileManager.contentsOfDirectory(atPath: directoryURL.path))
-			: nil
+	var hasFilters: Bool {
+		!markerFiles.isEmpty || !(directoryNames ?? []).isEmpty || !(childFileExtensions ?? []).isEmpty
+	}
 
-		let matchesMarker: (String) -> Bool = { marker in
-			if marker.hasPrefix("*.") {
-				let ext = String(marker.dropFirst(2)).lowercased()
-				guard !ext.isEmpty, let directoryEntries else { return false }
-				return directoryEntries.contains { entry in
-					guard !entry.hasPrefix("."),
-						  URL(fileURLWithPath: entry).pathExtension.lowercased() == ext else {
-						return false
-					}
-					var isDirectory: ObjCBool = false
-					let entryPath = directoryURL.appendingPathComponent(entry).path
-					return fileManager.fileExists(atPath: entryPath, isDirectory: &isDirectory) && !isDirectory.boolValue
-				}
-			}
-			return fileManager.fileExists(atPath: directoryURL.appendingPathComponent(marker).path)
+	func matchesDirectory(at directoryURL: URL, fileManager: FileManager = .default) -> Bool {
+		matchEvidence(at: directoryURL, fileManager: fileManager) != nil
+	}
+
+	/// Returns the evidence for each populated filter group, or nil when a group fails.
+	func matchEvidence(at directoryURL: URL, fileManager: FileManager = .default) -> [String]? {
+		var evidence: [String] = []
+		let directoryName = directoryURL.lastPathComponent
+		if let directoryNames, !directoryNames.isEmpty {
+			guard directoryNames.contains(where: { $0.caseInsensitiveCompare(directoryName) == .orderedSame }) else { return nil }
+			evidence.append("Folder: \(directoryName)")
 		}
 
-		return requireAllMarkers
-			? markerFiles.allSatisfy(matchesMarker)
-			: markerFiles.contains(where: matchesMarker)
+		let extensions = (childFileExtensions ?? []).map {
+			$0.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+		}
+		let entries = !extensions.isEmpty || markerFiles.contains(where: { $0.hasPrefix("*.") })
+			? (try? fileManager.contentsOfDirectory(atPath: directoryURL.path))?.sorted() ?? []
+			: []
+		func childFile(withExtension ext: String, visibleOnly: Bool = true) -> String? {
+			guard !ext.isEmpty else { return nil }
+			return entries.first { entry in
+				guard !entry.hasPrefix("."), (entry as NSString).pathExtension.lowercased() == ext else { return false }
+				var isDirectory: ObjCBool = false
+				let url = directoryURL.appendingPathComponent(entry)
+				return fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+					&& (!visibleOnly || (try? url.resourceValues(forKeys: [.isHiddenKey]).isHidden) != true)
+			}
+		}
+
+		if !extensions.isEmpty {
+			guard let found = extensions.lazy.compactMap({ childFile(withExtension: $0) }).first else { return nil }
+			evidence.append("File: \(found)")
+		}
+		if !markerFiles.isEmpty {
+			let found: [String] = markerFiles.compactMap { marker in
+				if marker.hasPrefix("*.") {
+					return childFile(withExtension: String(marker.dropFirst(2)).lowercased(), visibleOnly: false)
+				}
+				return fileManager.fileExists(atPath: directoryURL.appendingPathComponent(marker).path) ? marker : nil
+			}
+			guard requireAllMarkers ? found.count == markerFiles.count : !found.isEmpty else { return nil }
+			evidence.append("Markers: \(found.joined(separator: ", "))")
+		}
+		return evidence
 	}
 }
 
@@ -278,17 +302,26 @@ nonisolated struct WorkflowStep: Codable, Identifiable, Equatable, Sendable {
 	var kind: WorkflowStepKind
 	var value: String
 	var runInTerminal: Bool
+	var workingDirectory: String? = nil
+	var timeoutSeconds: Double? = nil
+	var continueOnError: Bool? = nil
 
 	init(
 		id: UUID = UUID(),
 		kind: WorkflowStepKind = .shellCommand,
 		value: String = "",
-		runInTerminal: Bool = false
+		runInTerminal: Bool = false,
+		workingDirectory: String? = nil,
+		timeoutSeconds: Double? = nil,
+		continueOnError: Bool? = nil
 	) {
 		self.id = id
 		self.kind = kind
 		self.value = value
 		self.runInTerminal = runInTerminal
+		self.workingDirectory = workingDirectory
+		self.timeoutSeconds = timeoutSeconds
+		self.continueOnError = continueOnError
 	}
 }
 
@@ -362,6 +395,21 @@ nonisolated struct WorkflowRule: Codable, Identifiable, Equatable, Sendable {
 	}
 }
 
+/// Controls which executables are shown first in shell completion.
+nonisolated enum PathCompletionMode: String, Codable, CaseIterable, Identifiable, Sendable {
+	case fullPATH, preferNonSystem, hideSystemForShortPrefixes
+
+	var id: Self { self }
+
+	var title: String {
+		switch self {
+		case .fullPATH: "Full PATH"
+		case .preferNonSystem: "Prefer Non-System Tools"
+		case .hideSystemForShortPrefixes: "Hide System Tools for Short Prefixes"
+		}
+	}
+}
+
 /// Root configuration persisted to Application Support.
 nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var hotKey: HotKeyShortcut
@@ -378,6 +426,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var useCustomCommandPath: Bool
 	var customCommandPathDirectories: [String]
 	var shellWorkingDirectory: String
+	var pathCompletionMode: PathCompletionMode
 	var uiScalePercent: Int
 	var searchFieldScalePercent: Int
 	var confirmAppQuit: Bool
@@ -398,6 +447,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		useCustomCommandPath: Bool = false,
 		customCommandPathDirectories: [String] = RiffRaffConfig.defaultCustomPathDirectories,
 		shellWorkingDirectory: String = "~",
+		pathCompletionMode: PathCompletionMode = .fullPATH,
 		uiScalePercent: Int = 100,
 		searchFieldScalePercent: Int = 100,
 		confirmAppQuit: Bool = true,
@@ -417,6 +467,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.useCustomCommandPath = useCustomCommandPath
 		self.customCommandPathDirectories = customCommandPathDirectories
 		self.shellWorkingDirectory = shellWorkingDirectory
+		self.pathCompletionMode = pathCompletionMode
 		self.uiScalePercent = Self.clampedUIScalePercent(uiScalePercent)
 		self.searchFieldScalePercent = Self.clampedUIScalePercent(searchFieldScalePercent)
 		self.confirmAppQuit = confirmAppQuit
@@ -440,6 +491,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		useCustomCommandPath = try container.decodeIfPresent(Bool.self, forKey: .useCustomCommandPath) ?? defaults.useCustomCommandPath
 		customCommandPathDirectories = try container.decodeIfPresent([String].self, forKey: .customCommandPathDirectories) ?? defaults.customCommandPathDirectories
 		shellWorkingDirectory = try container.decodeIfPresent(String.self, forKey: .shellWorkingDirectory) ?? defaults.shellWorkingDirectory
+		pathCompletionMode = try container.decodeIfPresent(PathCompletionMode.self, forKey: .pathCompletionMode) ?? .fullPATH
 		let rawScale = try container.decodeIfPresent(Int.self, forKey: .uiScalePercent) ?? defaults.uiScalePercent
 		uiScalePercent = Self.clampedUIScalePercent(rawScale)
 		let rawFieldScale = try container.decodeIfPresent(Int.self, forKey: .searchFieldScalePercent) ?? defaults.searchFieldScalePercent

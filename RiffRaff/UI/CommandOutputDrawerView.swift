@@ -19,7 +19,7 @@ struct CommandOutputDrawerView: View {
 						.frame(width: 8 * uiScale, height: 8 * uiScale)
 				}
 
-				Text("$ \(commandRunner.activeCommand)")
+				Text(commandRunner.canRerun ? "$ \(commandRunner.activeCommand)" : commandRunner.activeCommand)
 					.font(.system(size: 11.5 * uiScale, weight: .semibold, design: .monospaced))
 					.lineLimit(1)
 
@@ -43,7 +43,7 @@ struct CommandOutputDrawerView: View {
 					Button("Stop") { commandRunner.cancel() }
 						.buttonStyle(.bordered)
 						.controlSize(.mini)
-				} else {
+				} else if commandRunner.canRerun {
 					Button("Rerun") { commandRunner.rerun() }
 						.buttonStyle(.bordered)
 						.controlSize(.mini)
@@ -70,7 +70,7 @@ struct CommandOutputDrawerView: View {
 
 			ScrollViewReader { proxy in
 				ScrollView {
-					Text(commandRunner.outputText.isEmpty ? "Running…" : commandRunner.outputText)
+					Text(commandRunner.outputText.isEmpty && commandRunner.isRunning ? "Running…" : commandRunner.outputText)
 						.font(.system(size: 11 * uiScale, design: .monospaced))
 						.frame(maxWidth: .infinity, alignment: .leading)
 						.textSelection(.enabled)

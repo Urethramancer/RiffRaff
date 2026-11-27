@@ -14,14 +14,17 @@ final class CommandRunnerService {
 	private(set) var duration: TimeInterval?
 
 	private var currentProcess: Process?
-	private var currentCommandID: UUID?
-	private var currentPipe: Pipe?
-	private var startTime: Date?
+	private var drawerOwner: UUID?
+	private var stopWorkflow: (() -> Void)?
+	private(set) var canRerun = false
 	private let maxOutputCharacters = 200_000
 	private let processTracker: LaunchedProcessTracker?
 	private let configStore: ConfigStore?
 
-	init(processTracker: LaunchedProcessTracker? = nil, configStore: ConfigStore? = nil) {
+	private let usageTracker: UsageTracker?
+
+	init(processTracker: LaunchedProcessTracker? = nil, configStore: ConfigStore? = nil, usageTracker: UsageTracker? = nil) {
+		self.usageTracker = usageTracker
 		self.processTracker = processTracker
 		self.configStore = configStore
 	}
@@ -32,9 +35,16 @@ final class CommandRunnerService {
 		rules: [DirectoryCommandRule],
 		fileManager: FileManager = .default
 	) -> [DirectoryCommandRule] {
-		let specific = rules.filter { !$0.markerFiles.isEmpty && $0.matchesDirectory(at: directoryURL, fileManager: fileManager) }
-		let universal = rules.filter { $0.markerFiles.isEmpty }
-		return specific + universal
+		matchingCommandEvidence(for: directoryURL, rules: rules, fileManager: fileManager).map { $0.0 }
+	}
+
+	func matchingCommandEvidence(
+		for directoryURL: URL, rules: [DirectoryCommandRule], fileManager: FileManager = .default
+	) -> [(DirectoryCommandRule, [String])] {
+		let matches = rules.compactMap { rule in
+			rule.matchEvidence(at: directoryURL, fileManager: fileManager).map { (rule, $0) }
+		}
+		return matches.filter { $0.0.hasFilters } + matches.filter { !$0.0.hasFilters }
 	}
 
 	func run(command: String, in directoryURL: URL, runInTerminal: Bool) {
@@ -44,6 +54,7 @@ final class CommandRunnerService {
 		}
 
 		cancel()
+		stopWorkflow = nil
 
 		isDrawerVisible = true
 		isRunning = true
@@ -52,38 +63,25 @@ final class CommandRunnerService {
 		outputText = ""
 		exitCode = nil
 		duration = nil
-		startTime = Date()
-
-		let process = Process()
-		process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-		if let customPath = configStore?.config.customCommandPathString() {
-			var env = ProcessInfo.processInfo.environment
-			env["PATH"] = customPath
-			process.environment = env
-			let escapedPath = customPath.replacingOccurrences(of: "'", with: "'\\''")
-			process.arguments = ["-l", "-c", "export PATH='\(escapedPath)'; \(command)"]
-		} else {
-			process.arguments = ["-l", "-c", command]
-		}
-		process.currentDirectoryURL = directoryURL
+		let startedAt = Date()
+		canRerun = true
+		let paths = configStore?.config.resolvedCommandPathDirectories()
+		let process = Self.shellProcess(command: command, directory: directoryURL, paths: paths)
 
 		let pipe = Pipe()
-		process.standardInput = FileHandle.nullDevice
 		process.standardOutput = pipe
 		process.standardError = pipe
 		let commandID = UUID()
 		currentProcess = process
-		currentCommandID = commandID
-		currentPipe = pipe
+		drawerOwner = commandID
 
 		let readHandle = pipe.fileHandleForReading
 		readHandle.readabilityHandler = { [weak self] handle in
 			let data = handle.availableData
-			guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
-				return
-			}
+			guard !data.isEmpty else { return }
+			let chunk = String(decoding: data, as: UTF8.self)
 			Task { @MainActor [weak self] in
-				self?.appendOutput(chunk)
+				if self?.drawerOwner == commandID { self?.appendOutput(chunk) }
 			}
 		}
 
@@ -91,31 +89,30 @@ final class CommandRunnerService {
 			readHandle.readabilityHandler = nil
 			let remaining = readHandle.readDataToEndOfFile()
 			let tail = (!remaining.isEmpty ? (String(data: remaining, encoding: .utf8) ?? "") : "")
-			let code = finished.terminationStatus
+			let code = finished.terminationReason == .uncaughtSignal ? 128 + finished.terminationStatus : finished.terminationStatus
 			Task { @MainActor [weak self] in
 				guard let self else { return }
+				self.processTracker?.unregisterCommand(id: commandID)
+				guard self.drawerOwner == commandID else { return }
 				if !tail.isEmpty {
 					self.appendOutput(tail)
 				}
 				self.isRunning = false
 				self.exitCode = code
-				if let start = self.startTime {
-					self.duration = Date().timeIntervalSince(start)
-				}
-				self.processTracker?.unregisterCommand(id: commandID)
+				self.duration = Date().timeIntervalSince(startedAt)
 				self.currentProcess = nil
-				self.currentCommandID = nil
-				self.currentPipe = nil
 			}
 		}
 
 		do {
 			try process.run()
+			recordShellUse(command: command, directory: directoryURL, paths: paths)
 			processTracker?.registerRunningCommand(
 				id: commandID,
 				command: command,
 				workingDirectory: directoryURL,
-				process: process
+				process: process,
+				stop: { Self.stopProcessGroup(process) }
 			)
 		} catch {
 			readHandle.readabilityHandler = nil
@@ -123,77 +120,166 @@ final class CommandRunnerService {
 			exitCode = -1
 			outputText = "Failed to launch command: \(error.localizedDescription)\n"
 			currentProcess = nil
-			currentCommandID = nil
-			currentPipe = nil
 		}
 	}
 
-	func showCustomOutput(title: String, workingDirectory: URL?, output: String, exitCode: Int32, duration: TimeInterval) {
+	func showPreview(title: String, workingDirectory: URL, output: String) {
+		drawerOwner = UUID()
+		stopWorkflow = nil
+		currentProcess = nil
 		isDrawerVisible = true
 		isRunning = false
+		canRerun = false
 		activeCommand = title
 		self.workingDirectory = workingDirectory
 		outputText = Self.sanitizeTerminalOutput(output)
-		self.exitCode = exitCode
-		self.duration = duration
+		exitCode = nil
+		duration = nil
+	}
+
+	func beginWorkflow(title: String, directory: URL, stop: @escaping () -> Void) -> UUID {
+		cancel()
+		currentProcess = nil
+		let owner = UUID()
+		drawerOwner = owner
+		stopWorkflow = stop
+		isDrawerVisible = true
+		isRunning = true
+		canRerun = false
+		activeCommand = title
+		workingDirectory = directory
+		outputText = ""
+		exitCode = nil
+		duration = nil
+		return owner
+	}
+
+	func updateWorkflow(owner: UUID, output: String, finished: Bool = false, exitCode: Int32? = nil, duration: TimeInterval? = nil) {
+		guard drawerOwner == owner else { return }
+		outputText = Self.sanitizeTerminalOutput(String(output.suffix(maxOutputCharacters)))
+		if finished {
+			isRunning = false
+			self.exitCode = exitCode
+			self.duration = duration
+			stopWorkflow = nil
+		}
 	}
 
 	func rerun() {
-		guard !activeCommand.isEmpty, let workingDirectory else { return }
+		guard canRerun, let workingDirectory else { return }
 		run(command: activeCommand, in: workingDirectory, runInTerminal: false)
 	}
 
 	func cancel() {
-		currentPipe?.fileHandleForReading.readabilityHandler = nil
-		if let process = currentProcess, process.isRunning {
-			process.terminate()
+		if let stopWorkflow {
+			stopWorkflow()
+			return
 		}
-		currentProcess = nil
-		currentPipe = nil
-		isRunning = false
+		if let process = currentProcess, process.isRunning {
+			Self.stopProcessGroup(process)
+		}
 	}
 
 	func closeDrawer() {
 		cancel()
+		drawerOwner = nil
+		stopWorkflow = nil
+		currentProcess = nil
 		isDrawerVisible = false
+		isRunning = false
 	}
 
-	func openInTerminal(directoryURL: URL, command: String? = nil) {
+	func openInTerminal(
+		directoryURL: URL, command: String? = nil, paths: [String]? = nil,
+		completion: ((Error?) -> Void)? = nil
+	) {
 		guard let terminalURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+			NSLog("RiffRaff: Terminal is unavailable")
+			completion?(CocoaError(.fileNoSuchFile))
 			return
 		}
 
+		let shellPaths = paths ?? configStore?.config.resolvedCommandPathDirectories()
+		let scriptURL: URL?
 		if let command, !command.isEmpty {
-			let escapedDir = directoryURL.path.replacingOccurrences(of: "'", with: "'\\''")
-			let pathExport: String
-			if let customPath = configStore?.config.customCommandPathString() {
-				let escapedPath = customPath.replacingOccurrences(of: "'", with: "'\\''")
-				pathExport = "export PATH='\(escapedPath)'\n"
-			} else {
-				pathExport = ""
-			}
-			let scriptContent = """
-			#!/bin/zsh
-			\(pathExport)cd '\(escapedDir)' || exit 1
-			\(command)
-			"""
-			let scriptURL = FileManager.default.temporaryDirectory
-				.appendingPathComponent("riffraff-\(UUID().uuidString).command")
 			do {
-				try scriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
-				try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
-				let config = NSWorkspace.OpenConfiguration()
-				config.activates = true
-				NSWorkspace.shared.open([scriptURL], withApplicationAt: terminalURL, configuration: config)
-				return
+				let script = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+					appropriateFor: FileManager.default.temporaryDirectory, create: true)
+					.appendingPathComponent("Riff-Raff.command")
+				let scriptContent = """
+				#!/bin/zsh
+				/bin/rm -f -- "$0"
+				/bin/rmdir -- "${0:h}"
+				\(Self.pathExport(shellPaths))cd \(Self.shellQuote(directoryURL.path)) || exit 1
+				\(command)
+				"""
+				do {
+					try scriptContent.write(to: script, atomically: true, encoding: .utf8)
+					try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+				} catch {
+					try? FileManager.default.removeItem(at: script.deletingLastPathComponent())
+					throw error
+				}
+				scriptURL = script
 			} catch {
-				NSLog("RiffRaff: failed to create .command script: %@", error.localizedDescription)
+				completion?(error)
+				return
 			}
+		} else {
+			scriptURL = nil
 		}
 
 		let config = NSWorkspace.OpenConfiguration()
 		config.activates = true
-		NSWorkspace.shared.open([directoryURL], withApplicationAt: terminalURL, configuration: config)
+		let previouslyRunning = LaunchedProcessTracker.runningAppPIDs()
+		NSWorkspace.shared.open([scriptURL ?? directoryURL], withApplicationAt: terminalURL, configuration: config) { app, error in
+			Task { @MainActor in
+				if error == nil {
+					self.processTracker?.recordLaunch(app, excluding: previouslyRunning)
+					if let command {
+						self.recordShellUse(command: command, directory: directoryURL, paths: shellPaths)
+					}
+				} else {
+					NSLog("RiffRaff: macOS rejected the Terminal hand-off")
+					if let scriptURL { try? FileManager.default.removeItem(at: scriptURL.deletingLastPathComponent()) }
+				}
+				completion?(error)
+			}
+		}
+	}
+
+	func recordShellUse(command: String, directory: URL, paths: [String]?) {
+		guard let paths, let name = ShellCommandService.executableName(command: command, paths: paths, workingDirectory: directory) else { return }
+		usageTracker?.recordUse(for: "shell:\(name)")
+	}
+
+	nonisolated static func shellProcess(command: String, directory: URL, paths: [String]?) -> Process {
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+		process.arguments = ["-l", "-c", pathExport(paths) + command]
+		process.currentDirectoryURL = directory
+		process.standardInput = FileHandle.nullDevice
+		return process
+	}
+
+	nonisolated static func stopProcessGroup(_ process: Process, signal: Int32 = SIGTERM) {
+		guard process.isRunning else { return }
+		let pid = process.processIdentifier
+		// Process starts the child in its own process group on macOS.
+		if pid > 0, getpgid(pid) == pid {
+			kill(-pid, signal)
+		} else if pid > 0 {
+			kill(pid, signal)
+		}
+	}
+
+	private nonisolated static func shellQuote(_ value: String) -> String {
+		"'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+	}
+
+	private nonisolated static func pathExport(_ paths: [String]?) -> String {
+		guard let paths else { return "" }
+		return "export PATH=\(shellQuote(paths.joined(separator: ":")))\n"
 	}
 
 	/// Strips ANSI escape sequences and normalises carriage returns for clean drawer display.

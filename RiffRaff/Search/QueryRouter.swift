@@ -28,6 +28,8 @@ final class QueryRouter {
 	private let pathBrowser: PathBrowserService
 	private let clipboardHistory: ClipboardHistoryService?
 	private let processTracker: LaunchedProcessTracker?
+	private let shellCommands = ShellCommandService()
+	private(set) var shellDirectory: URL?
 	private var spotlightDebounceTask: Task<Void, Never>?
 
 	init(
@@ -46,11 +48,37 @@ final class QueryRouter {
 		self.processTracker = processTracker
 	}
 
+	func setShellDirectory(_ directory: URL?) {
+		shellDirectory = directory
+	}
+
+	func refreshShellIndex() {
+		shellCommands.invalidate()
+		_ = shellIndex()
+	}
+
+	private func shellIndex() -> [ShellCommandService.Executable] {
+		let directory = shellDirectory ?? configStore.config.resolvedShellWorkingDirectory()
+		let paths = configStore.config.resolvedCommandPathDirectories().map {
+			URL(fileURLWithPath: $0, isDirectory: true, relativeTo: directory).standardizedFileURL.path
+		}
+		return shellCommands.index(for: paths) { [weak self] in
+			guard let self, case .shellCommand = self.mode else { return }
+			self.refresh()
+		}
+	}
+
+	func completeShell(selectedItem: LauncherItem?) -> String? {
+		ShellCommandService.tabComplete(currentInput: query, index: shellIndex(),
+			mode: configStore.config.pathCompletionMode, selectedItem: selectedItem)
+	}
+
 	func refresh() {
 		scheduleUpdate()
 	}
 
 	func clear() {
+		shellDirectory = nil
 		spotlightDebounceTask?.cancel()
 		spotlightService.stopFileQuery()
 		isSearchingSpotlight = false
@@ -136,14 +164,15 @@ final class QueryRouter {
 			results = shellCommandItems(for: command, config: config)
 
 		case .internalCommand(let internalQuery):
-			results = internalCommandItems(for: internalQuery)
+			refreshInternalCommands(internalQuery)
 
 		case .keyword(let rule, let argument):
+			let now = Date()
 			let matchingRules = config.keywords.filter {
 				$0.keyword.caseInsensitiveCompare(rule.keyword) == .orderedSame
 			}
 			var keywordItems = matchingRules.map { matchedRule in
-				makeKeywordItem(rule: matchedRule, argument: argument)
+				makeKeywordItem(rule: matchedRule, argument: argument, now: now)
 			}
 			// When only the bare keyword is typed (no space yet), also surface matching apps beneath it
 			let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -157,11 +186,11 @@ final class QueryRouter {
 				)
 				keywordItems.append(contentsOf: appMatches)
 			}
-			results = keywordItems
+			results = keywordItems.sorted(by: LauncherItem.ranksBefore)
 
 		case .search:
 			let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-			let maxResults = config.maxResults
+			let maxResults = max(0, config.maxResults)
 			let includeExcluded = showExcludedItems
 			let appMatches = spotlightService.searchApplications(
 				query: trimmed,
@@ -201,7 +230,7 @@ final class QueryRouter {
 		}
 	}
 
-	private func makeKeywordItem(rule: KeywordRule, argument: String) -> LauncherItem {
+	private func makeKeywordItem(rule: KeywordRule, argument: String, now: Date) -> LauncherItem {
 		let expanded = rule.expandedTarget(rawQuery: argument)
 		let browserLabel: String
 		let icon: NSImage
@@ -238,18 +267,19 @@ final class QueryRouter {
 			subtitle: subtitle,
 			url: URL(string: expanded),
 			uti: nil,
-			score: 1200.0,
-			icon: icon
+			score: 1200.0 + usageTracker.scoreBonus(for: "keyword:\(rule.id)", now: now),
+			icon: icon,
+			matchClass: 3
 		)
 	}
 
 	private func matchingKeywordHints(query: String, rules: [KeywordRule]) -> [LauncherItem] {
-		rules.compactMap { rule in
-			guard let score = FuzzyMatcher.score(query: query, candidate: rule.keyword)
-					?? FuzzyMatcher.score(query: query, candidate: rule.title) else {
+		let now = Date()
+		return rules.compactMap { rule in
+			guard let score = [rule.keyword, rule.title].compactMap({ FuzzyMatcher.score(query: query, candidate: $0) }).max() else {
 				return nil
 			}
-			var item = makeKeywordItem(rule: rule, argument: "")
+			var item = makeKeywordItem(rule: rule, argument: "", now: now)
 			item = LauncherItem(
 				id: item.id,
 				kind: item.kind,
@@ -257,8 +287,9 @@ final class QueryRouter {
 				subtitle: "Keyword '\(rule.keyword)' — \(item.subtitle)",
 				url: item.url,
 				uti: item.uti,
-				score: score * 0.65,
-				icon: item.icon
+				score: score + usageTracker.scoreBonus(for: "keyword:\(rule.id)", now: now),
+				icon: item.icon,
+				matchClass: FuzzyMatcher.matchClass(for: score)
 			)
 			return item
 		}
@@ -280,7 +311,8 @@ final class QueryRouter {
 				url: nil,
 				uti: nil,
 				score: 1400.0,
-				icon: icon
+				icon: icon,
+				matchClass: 3
 			)
 		]
 	}
@@ -324,6 +356,7 @@ final class QueryRouter {
 	}
 
 	private func matchingWorkflowItems(query: String, workflows: [WorkflowRule]) -> [LauncherItem] {
+		let now = Date()
 		let icon = NSImage(systemSymbolName: "flowchart", accessibilityDescription: nil) ?? NSImage()
 		icon.size = NSSize(width: 32, height: 32)
 
@@ -343,7 +376,7 @@ final class QueryRouter {
 			}
 
 			if score == nil {
-				score = FuzzyMatcher.score(query: query, candidate: rule.name).map { $0 * 0.7 }
+				score = FuzzyMatcher.score(query: query, candidate: rule.name)
 			}
 			guard let finalScore = score else { return nil }
 
@@ -356,20 +389,21 @@ final class QueryRouter {
 				subtitle: subtitle,
 				url: nil,
 				uti: nil,
-				score: finalScore,
-				icon: icon
+				score: finalScore + usageTracker.scoreBonus(for: "workflow:\(rule.id)", now: now),
+				icon: icon,
+				matchClass: finalScore >= 1150 ? 3 : FuzzyMatcher.matchClass(for: finalScore)
 			)
 		}
 	}
 
-	private func activeCommandItems(for query: String) -> [LauncherItem] {
+	private func activeCommandItems(for query: String, listAll: Bool = false) -> [LauncherItem] {
 		guard let processTracker, !processTracker.activeCommands.isEmpty else { return [] }
 		let icon = NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: nil) ?? NSImage()
 		icon.size = NSSize(width: 32, height: 32)
 
 		return processTracker.activeCommands.compactMap { info in
-			let score = FuzzyMatcher.score(query: query, candidate: info.command)
-				?? FuzzyMatcher.score(query: query, candidate: "running")
+			let score = query.isEmpty && listAll ? 1000 : [info.command, String(info.pid), "running"]
+				.compactMap { FuzzyMatcher.score(query: query, candidate: $0) }.max()
 			guard let score else { return nil }
 			return LauncherItem(
 				id: "cmd-running:\(info.id.uuidString)",
@@ -387,7 +421,7 @@ final class QueryRouter {
 	private func shellCommandItems(for command: String, config: RiffRaffConfig) -> [LauncherItem] {
 		let icon = NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: nil) ?? NSImage()
 		icon.size = NSSize(width: 32, height: 32)
-		let workingDir = config.resolvedShellWorkingDirectory()
+		let workingDir = shellDirectory ?? config.resolvedShellWorkingDirectory()
 		let workingDirLabel = PathBrowserService.formatInputPath(for: workingDir, appendTrailingSlash: false)
 
 		var items: [LauncherItem] = []
@@ -408,12 +442,19 @@ final class QueryRouter {
 
 		// Suggest matching executables from PATH when typing the first token.
 		if !command.contains(where: { $0.isWhitespace }) {
-			let pathDirs = config.resolvedCommandPathDirectories()
-			let matches = ShellCommandService.matchingExecutables(
-				prefix: command,
-				in: pathDirs,
-				limit: max(config.maxResults, 16)
-			)
+			let mode = config.pathCompletionMode
+			let eligible = ShellCommandService.eligible(shellIndex(), prefix: command, mode: mode)
+			let now = Date()
+			let scores: [String: Double]
+			if mode == .preferNonSystem {
+				scores = Dictionary(grouping: eligible, by: \.isSystem).values.reduce(into: [:]) { result, group in
+					result.merge(usageTracker.shellScores(for: group.map(\.name), now: now)) { a, _ in a }
+				}
+			} else {
+				scores = usageTracker.shellScores(for: eligible.map(\.name), now: now)
+			}
+			let matches = ShellCommandService.ranked(eligible, prefix: command, mode: mode, scores: scores)
+				.map(\.name).filter { $0 != command }.prefix(max(config.maxResults, 16))
 			let suggestionIcon = NSImage(systemSymbolName: "chevron.right.square", accessibilityDescription: nil) ?? icon
 			suggestionIcon.size = NSSize(width: 32, height: 32)
 
@@ -423,7 +464,7 @@ final class QueryRouter {
 						id: "shell-suggest:\(executable)",
 						kind: .shellCommand(command: executable),
 						title: executable,
-						subtitle: "Executable in PATH  •  Tab to complete, ↩ to run",
+						subtitle: "In \(workingDirLabel)  •  Tab to complete, ↩ to run",
 						url: workingDir,
 						uti: nil,
 						score: 1000.0 - Double(index),
@@ -439,7 +480,7 @@ final class QueryRouter {
 					id: "shell-prompt",
 					kind: .shellCommand(command: ""),
 					title: "Run Shell Command",
-					subtitle: "Type a command after '!' (e.g. !ls) or press Tab to complete from PATH",
+					subtitle: "\(workingDirLabel)  •  Type a command after '!' (e.g. !ls) or press Tab to complete from PATH",
 					url: workingDir,
 					uti: nil,
 					score: 1500.0,
@@ -451,9 +492,75 @@ final class QueryRouter {
 		return items
 	}
 
+	func refreshProcesses() {
+		guard case .internalCommand(let query) = mode, Self.internalParts(query).name == "procs" else { return }
+		// Republish only when the visible process list changes.
+		refreshInternalCommands(query)
+	}
+
+	private static func internalParts(_ query: String) -> (name: String, argument: String) {
+		let parts = query.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+		return (parts.first?.lowercased() ?? "", parts.count > 1
+			? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : "")
+	}
+
+	private func refreshInternalCommands(_ query: String) {
+		let (name, argument) = Self.internalParts(query)
+		let updated: [LauncherItem]
+		switch name {
+		case "procs":
+			let items = processItems(filter: argument)
+			updated = items.isEmpty ? [
+				LauncherItem(id: "procs:empty", kind: .utility(.showProcesses), title: "No matching processes",
+					subtitle: "Filter by app or command name, or PID", url: nil, uti: nil, score: 0,
+					icon: NSImage(systemSymbolName: "list.bullet", accessibilityDescription: nil) ?? NSImage())
+			] : items
+		case "prefs":
+			let tabs = SettingsTab.allCases.filter { argument.isEmpty ? $0 == .general : $0.rawValue.hasPrefix(argument.lowercased()) }
+			let icon = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
+			updated = tabs.isEmpty ? [
+				LauncherItem(id: "prefs:unknown", kind: .utility(.invalidPreferences), title: "Unknown Settings tab",
+					subtitle: "General, Search, Keywords, Commands, Workflows, Shell", url: nil, uti: nil, score: 0, icon: icon)
+			] : tabs.map { tab in
+				LauncherItem(id: "prefs:\(tab.rawValue)", kind: .utility(.openSettings(tab)), title: "Open \(tab.title) Settings",
+					subtitle: "↩ Open Settings", url: nil, uti: nil, score: 0, icon: icon)
+			}
+		default:
+			updated = internalCommandItems(for: query)
+		}
+		if results != updated { results = updated }
+	}
+
+	private func processItems(filter: String) -> [LauncherItem] {
+		_ = processTracker?.liveTrackedApps()
+		var items = activeCommandItems(for: filter, listAll: true)
+		for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+			guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+				  let identity = AppInstance(app) else { continue }
+			let name = app.localizedName ?? app.bundleIdentifier ?? "App"
+			let tracked = processTracker?.wasLaunchedByRiffRaff(runningApp: app) == true
+			let match = [name, String(identity.pid), app.bundleIdentifier ?? ""]
+				.compactMap { FuzzyMatcher.score(query: filter, candidate: $0) }.max()
+			guard filter.isEmpty || match != nil else { continue }
+			items.append(LauncherItem(id: "running-app:\(identity.pid):\(identity.launchDate.timeIntervalSinceReferenceDate)",
+				kind: .runningApp(identity), title: name, subtitle: "PID \(identity.pid)" + (tracked ? "  •  Started by Riff-Raff" : ""),
+				url: identity.bundleURL, uti: nil, score: match ?? 1000, icon: app.icon ?? NSImage()))
+		}
+		return items.sorted {
+			if $0.score != $1.score { return $0.score > $1.score }
+			if $0.title != $1.title { return ShellCommandService.namePrecedes($0.title, $1.title) }
+			return $0.id < $1.id
+		}
+	}
+
 	private func internalCommandItems(for query: String) -> [LauncherItem] {
 		let catalog: [(id: String, keyword: String, action: UtilityAction, title: String, subtitle: String, symbol: String)] = [
 			("internal:help", "help", .openHelp, "@help — Riff-Raff Help", "Open the user guide and keyboard shortcuts window", "questionmark.circle"),
+			("internal:reload", "reload", .reloadConfig, "@reload — Reload Config", "Apply config.json and refresh services", "arrow.clockwise"),
+			("internal:prefs", "prefs", .openSettings(.general), "@prefs — Settings", "Open General or type a tab name", "gearshape"),
+			("internal:procs", "procs", .showProcesses, "@procs — Processes", "List running apps and shell jobs", "list.bullet"),
+			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
+			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
 		]
 
@@ -482,13 +589,13 @@ final class QueryRouter {
 			)
 		}
 
-		return scored.sorted { $0.score > $1.score }
+		return scored.sorted(by: LauncherItem.ranksBefore)
 	}
 
 	private func utilityItems(for query: String) -> [LauncherItem] {
 		let catalog: [(id: String, action: UtilityAction, title: String, subtitle: String, symbol: String, aliases: [String])] = [
 			("util:help", .openHelp, "Riff-Raff Help", "Open the user guide and keyboard shortcuts (@help)", "questionmark.circle", ["help", "guide", "manual"]),
-			("util:settings", .openSettings, "Riff-Raff Settings", "Configure hotkeys, keywords, and commands (⌘,)", "gearshape", ["settings", "preferences", "config"]),
+			("util:settings", .openSettings(.general), "Riff-Raff Settings", "Configure hotkeys, keywords, and commands (⌘,)", "gearshape", ["settings", "preferences", "config"]),
 			("util:reload", .reloadConfig, "Reload Riff-Raff Config", "Re-read config.json and refresh application index", "arrow.clockwise", ["reload", "refresh"]),
 			("util:clear-clip", .clearClipboardHistory, "Clear Clipboard History", "Erase all saved clipboard history entries", "trash", ["clear clipboard", "empty clipboard"]),
 			("util:sleep-display", .sleepDisplay, "Sleep Display", "Turn off displays immediately", "display", ["sleep display", "screen off", "lock"]),
@@ -516,7 +623,8 @@ final class QueryRouter {
 				url: nil,
 				uti: nil,
 				score: score + 60.0,
-				icon: icon
+				icon: icon,
+				matchClass: FuzzyMatcher.matchClass(for: score)
 			)
 		}
 	}
@@ -525,13 +633,13 @@ final class QueryRouter {
 		var byID: [String: LauncherItem] = [:]
 		for item in primary + secondary {
 			if let existing = byID[item.id] {
-				if item.score > existing.score {
+				if LauncherItem.ranksBefore(item, existing) {
 					byID[item.id] = item
 				}
 			} else {
 				byID[item.id] = item
 			}
 		}
-		return Array(byID.values.sorted { $0.score > $1.score }.prefix(limit))
+		return Array(byID.values.sorted(by: LauncherItem.ranksBefore).prefix(limit))
 	}
 }

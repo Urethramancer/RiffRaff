@@ -13,6 +13,10 @@ final class SpotlightSearchService {
 
 	private(set) var applications: [AppEntry] = []
 	private(set) var steamGames: [SteamGame] = []
+	private var directoryApplications: [AppEntry] = []
+	private var metadataApplications: [AppEntry] = []
+	private var applicationScanID = UUID()
+	private var steamScanID = UUID()
 	private var activeFileQuery: NSMetadataQuery?
 	private var activeAppQuery: NSMetadataQuery?
 	private var fileObservers: [NSObjectProtocol] = []
@@ -39,28 +43,44 @@ final class SpotlightSearchService {
 	/// Synchronously scans standard application folders for immediate availability.
 	func scanApplicationDirectories(_ directories: [String]) {
 		let discovered = Self.discoverRawApplications(in: directories)
-		applications = discovered
+		directoryApplications = discovered
 			.map { makeAppEntry(for: $0.url, name: $0.name, bundleAliases: $0.aliases) }
 			.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+		mergeApplicationIndexes()
 	}
 
 	/// Scans application folders off the main thread and merges results without blocking startup.
-	func scanApplicationDirectoriesAsync(_ directories: [String]) {
+	func scanApplicationDirectoriesAsync(_ directories: [String], onRefresh: (() -> Void)? = nil) {
+		let scanID = UUID()
+		applicationScanID = scanID
 		Task { [weak self] in
 			let discovered = await Task.detached(priority: .userInitiated) {
 				Self.discoverRawApplications(in: directories)
 			}.value
-			guard let self else { return }
-			var byPath: [String: AppEntry] = Dictionary(
-				uniqueKeysWithValues: self.applications.map { ($0.url.path, $0) }
-			)
-			for raw in discovered where byPath[raw.url.path] == nil {
-				byPath[raw.url.path] = self.makeAppEntry(for: raw.url, name: raw.name, bundleAliases: raw.aliases)
+			guard let self, self.applicationScanID == scanID else { return }
+			self.directoryApplications = discovered.map {
+				self.makeAppEntry(for: $0.url, name: $0.name, bundleAliases: $0.aliases)
 			}
-			self.applications = byPath.values.sorted {
-				$0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+			self.mergeApplicationIndexes()
+			onRefresh?()
+		}
+	}
+
+	func refreshApplicationMetadata(onRefresh: (() -> Void)? = nil) {
+		startApplicationMetadataRefresh(onRefresh: onRefresh)
+	}
+
+	private func mergeApplicationIndexes() {
+		var byPath = Dictionary(uniqueKeysWithValues: directoryApplications.map { ($0.url.path, $0) })
+		for entry in metadataApplications {
+			if let existing = byPath[entry.url.path] {
+				let aliases = Self.deduplicateAliases(existing.aliases + entry.aliases, primaryName: existing.name)
+				byPath[entry.url.path] = AppEntry(url: existing.url, name: existing.name, aliases: aliases, icon: existing.icon)
+			} else {
+				byPath[entry.url.path] = entry
 			}
 		}
+		applications = byPath.values.sorted { ShellCommandService.namePrecedes($0.name, $1.name) }
 	}
 
 	nonisolated private static func discoverRawApplications(
@@ -99,17 +119,21 @@ final class SpotlightSearchService {
 	}
 
 	/// Scans Steam library manifests off the main thread.
-	func scanSteamGamesAsync(enabled: Bool) {
+	func scanSteamGamesAsync(enabled: Bool, onRefresh: (() -> Void)? = nil) {
+		let scanID = UUID()
+		steamScanID = scanID
 		guard enabled else {
 			steamGames = []
+			onRefresh?()
 			return
 		}
 		Task { [weak self] in
 			let discovered = await Task.detached(priority: .utility) {
 				SteamLibraryService.discoverGames()
 			}.value
-			guard let self else { return }
+			guard let self, self.steamScanID == scanID else { return }
 			self.steamGames = discovered
+			onRefresh?()
 		}
 	}
 
@@ -122,7 +146,9 @@ final class SpotlightSearchService {
 		includeExcluded: Bool = false
 	) -> [LauncherItem] {
 		var matches: [LauncherItem] = []
+		guard limit > 0 else { return [] }
 		matches.reserveCapacity(limit)
+		let now = Date()
 
 		for app in applications {
 			let excluded = PathExclusionMatcher.matches(path: app.url.path, patterns: excludedPatterns)
@@ -131,29 +157,30 @@ final class SpotlightSearchService {
 			}
 
 			var bestScore = FuzzyMatcher.score(query: query, candidate: app.name)
-			for alias in app.aliases {
-				if let aliasScore = FuzzyMatcher.score(query: query, candidate: alias) {
-					let weighted = aliasScore * 0.94
-					if bestScore == nil || weighted > bestScore! {
-						bestScore = weighted
-					}
+			var aliasMatch: String?
+			for alias in app.aliases.sorted() {
+				if let aliasScore = FuzzyMatcher.score(query: query, candidate: alias),
+				   aliasScore > (bestScore ?? 0) {
+					bestScore = aliasScore
+					aliasMatch = alias
 				}
 			}
 			guard let baseScore = bestScore else { continue }
-			// Prioritise applications over general Spotlight files/directories
+			let matchLabel = aliasMatch.map { "Alias: \($0)  •  " } ?? (FuzzyMatcher.isAcronym(baseScore) ? "Acronym  •  " : "")
 			let penalty = excluded ? -90.0 : 0.0
-			let totalScore = baseScore + 180.0 + usageTracker.scoreBonus(for: app.url.path) + penalty
+			let totalScore = baseScore + 18.0 + usageTracker.scoreBonus(for: app.url.path, now: now) + penalty
 			matches.append(
 				LauncherItem(
 					id: "app:\(app.url.path)",
 					kind: .application,
 					title: app.name,
-					subtitle: app.url.path,
+					subtitle: matchLabel + app.url.path,
 					url: app.url,
 					uti: UTType.applicationBundle.identifier,
 					score: totalScore,
 					icon: app.icon,
-					isExcluded: excluded
+					isExcluded: excluded,
+					matchClass: FuzzyMatcher.matchClass(for: baseScore)
 				)
 			)
 		}
@@ -172,7 +199,7 @@ final class SpotlightSearchService {
 			}
 			icon.size = NSSize(width: 32, height: 32)
 			let launchKey = game.launchURL?.absoluteString ?? "steam:\(game.appID)"
-			let totalScore = baseScore + 165.0 + usageTracker.scoreBonus(for: launchKey) + (excluded ? -90.0 : 0.0)
+			let totalScore = baseScore + 12.0 + usageTracker.scoreBonus(for: launchKey, now: now) + (excluded ? -90.0 : 0.0)
 			matches.append(
 				LauncherItem(
 					id: "steam:\(game.appID)",
@@ -183,14 +210,15 @@ final class SpotlightSearchService {
 					uti: nil,
 					score: totalScore,
 					icon: icon,
-					isExcluded: excluded
+					isExcluded: excluded,
+					matchClass: FuzzyMatcher.matchClass(for: baseScore)
 				)
 			)
 		}
 
-		matches.sort { $0.score > $1.score }
+		matches.sort(by: LauncherItem.ranksBefore)
 		if matches.count > limit {
-			return Array(matches.prefix(limit))
+			return Array(matches.prefix(max(0, limit)))
 		}
 		return matches
 	}
@@ -225,7 +253,7 @@ final class SpotlightSearchService {
 			object: mdQuery,
 			queue: .main
 		) { [weak self, weak mdQuery] _ in
-			guard let self, let mdQuery else { return }
+			guard let self, let mdQuery, self.activeAppQuery === mdQuery else { return }
 			mdQuery.disableUpdates()
 			let results = self.collectFileResults(
 				from: mdQuery,
@@ -262,7 +290,8 @@ final class SpotlightSearchService {
 		appObservers.removeAll()
 	}
 
-	private func startApplicationMetadataRefresh() {
+	private func startApplicationMetadataRefresh(onRefresh: (() -> Void)? = nil) {
+		stopAppQuery()
 		let mdQuery = NSMetadataQuery()
 		mdQuery.searchScopes = [NSMetadataQueryLocalComputerScope]
 		mdQuery.predicate = NSPredicate(format: "kMDItemContentTypeTree == %@", UTType.applicationBundle.identifier)
@@ -276,6 +305,7 @@ final class SpotlightSearchService {
 			mdQuery.disableUpdates()
 			self.mergeApplications(from: mdQuery)
 			self.stopAppQuery()
+			onRefresh?()
 		}
 
 		appObservers = [observer]
@@ -284,9 +314,7 @@ final class SpotlightSearchService {
 	}
 
 	private func mergeApplications(from mdQuery: NSMetadataQuery) {
-		var byPath: [String: AppEntry] = Dictionary(
-			uniqueKeysWithValues: applications.map { ($0.url.path, $0) }
-		)
+		var byPath: [String: AppEntry] = [:]
 
 		let count = mdQuery.resultCount
 		for idx in 0..<count {
@@ -310,9 +338,8 @@ final class SpotlightSearchService {
 			}
 		}
 
-		applications = byPath.values.sorted {
-			$0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-		}
+		metadataApplications = Array(byPath.values)
+		mergeApplicationIndexes()
 	}
 
 	private func collectFileResults(
@@ -323,6 +350,7 @@ final class SpotlightSearchService {
 		excludedPatterns: [String],
 		includeExcluded: Bool
 	) -> [LauncherItem] {
+		let now = Date()
 		var items: [LauncherItem] = []
 		let maxInspect = min(mdQuery.resultCount, 120)
 
@@ -351,7 +379,7 @@ final class SpotlightSearchService {
 			let isDirectory = (contentType == UTType.folder.identifier) || ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
 
 			// Slightly favour applications over general files when scores tie, while still surfacing exact file hits
-			let score = (fuzzy * 0.88) + usageTracker.scoreBonus(for: path) + (excluded ? -90.0 : 0.0)
+			let score = fuzzy + usageTracker.scoreBonus(for: path, now: now) + (excluded ? -90.0 : 0.0)
 			let icon = NSWorkspace.shared.icon(forFile: path)
 			icon.size = NSSize(width: 32, height: 32)
 
@@ -360,18 +388,19 @@ final class SpotlightSearchService {
 					id: "file:\(path)",
 					kind: isDirectory ? .directory : .file,
 					title: displayName,
-					subtitle: abbreviateHome(path),
+					subtitle: (FuzzyMatcher.isAcronym(fuzzy) ? "Acronym  •  " : "") + abbreviateHome(path),
 					url: url,
 					uti: contentType,
 					score: score,
 					icon: icon,
-					isExcluded: excluded
+					isExcluded: excluded,
+					matchClass: FuzzyMatcher.matchClass(for: fuzzy)
 				)
 			)
 		}
 
-		items.sort { $0.score > $1.score }
-		return Array(items.prefix(limit))
+		items.sort(by: LauncherItem.ranksBefore)
+		return Array(items.prefix(max(0, limit)))
 	}
 
 	private func makeAppEntry(

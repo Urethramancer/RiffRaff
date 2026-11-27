@@ -6,13 +6,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	let configStore = ConfigStore()
 	let usageTracker = UsageTracker()
 	let processTracker = LaunchedProcessTracker()
+	let feedback = LauncherFeedback()
 	let clipboardHistory = ClipboardHistoryService()
 	private(set) lazy var alternativeApps = AlternativeAppsService(processTracker: processTracker)
-	private(set) lazy var commandRunner = CommandRunnerService(processTracker: processTracker, configStore: configStore)
+	private(set) lazy var commandRunner = CommandRunnerService(processTracker: processTracker, configStore: configStore, usageTracker: usageTracker)
 	private(set) lazy var workflowRunner = WorkflowRunnerService(
 		alternativeApps: alternativeApps,
 		commandRunner: commandRunner,
-		configStore: configStore
+		configStore: configStore,
+		usageTracker: usageTracker,
+		processTracker: processTracker
 	)
 	let directorySummary = DirectorySummaryService()
 
@@ -37,8 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		processTracker: processTracker,
 		clipboardHistory: clipboardHistory,
 		workflowRunner: workflowRunner,
-		onOpenSettings: { [weak self] in
-			self?.openSettingsFromMenu(nil)
+		feedback: feedback,
+		onOpenSettings: { [weak self] tab in
+			self?.openSettings(tab)
 		},
 		onOpenHelp: { [weak self] in
 			self?.openHelpFromMenu(nil)
@@ -51,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	let hotKeyManager = HotKeyManager()
 	private var panelController: LauncherPanelController!
 	private var statusItem: NSStatusItem?
+	private let settingsSelection = SettingsSelection()
 	private var settingsWindowController: NSWindowController?
 	private var helpWindowController: NSWindowController?
 
@@ -68,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		hotKeyManager.register(configStore.config.hotKey)
 
 		configStore.onHotKeyChanged = { [weak self] shortcut in
-			self?.hotKeyManager.register(shortcut)
+			self?.hotKeyManager.register(shortcut) ?? false
 		}
 
 		let launcherView = LauncherView(
@@ -78,8 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			directorySummary: directorySummary,
 			commandRunner: commandRunner,
 			processTracker: processTracker,
-			onSizeChange: { [weak self] hasResults, drawerVisible in
-				self?.panelController.updateSize(hasResults: hasResults, drawerVisible: drawerVisible)
+			feedback: feedback,
+			onSizeChange: { [weak self] hasResults, drawerVisible, feedbackVisible in
+				self?.panelController.updateSize(hasResults: hasResults, drawerVisible: drawerVisible, feedbackVisible: feedbackVisible)
 			},
 			onDismiss: { [weak self] restoreFocus in
 				self?.panelController.hide(restorePreviousApp: restoreFocus)
@@ -93,14 +99,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			rootView: launcherView,
 			commandRunner: commandRunner,
 			configStore: configStore,
-			onShow: { },
+			feedback: feedback,
+			onShow: { [weak self] in
+				self?.processTracker.frontmostAtLauncherOpen = NSWorkspace.shared.frontmostApplication.flatMap(AppInstance.init)
+			},
 			onHide: { [weak self] in
+				self?.feedback.show(nil)
 				self?.queryRouter.clear()
 				self?.directorySummary.clear()
 			}
 		)
 
 		setupStatusItem()
+		queryRouter.refreshShellIndex()
 	}
 
 	@objc private func toggleLauncherFromMenu(_ sender: Any?) {
@@ -108,6 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	@objc private func openSettingsFromMenu(_ sender: Any?) {
+		openSettings(.general)
+	}
+
+	private func openSettings(_ tab: SettingsTab) {
+		settingsSelection.tab = tab
 		panelController.hide(restorePreviousApp: false)
 		NSApp.activate(ignoringOtherApps: true)
 
@@ -117,23 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			return
 		}
 
-		let view = SettingsView(
-			configStore: configStore,
-			hotKeyManager: hotKeyManager,
-			onSearchConfigChanged: { [weak self] in
-				guard let self else { return }
-				self.spotlightService.scanApplicationDirectoriesAsync(self.configStore.config.applicationDirectories)
-				self.spotlightService.scanSteamGamesAsync(enabled: self.configStore.config.includeSteamGames)
-				self.clipboardHistory.configure(
-					enabled: self.configStore.config.clipboardHistoryEnabled,
-					limit: self.configStore.config.clipboardHistoryLimit
-				)
-				self.queryRouter.refresh()
-			},
-			onScaleChanged: { [weak self] in
-				self?.panelController.refreshSize()
-			}
-		)
+		let view = makeSettingsView()
 		let hosting = NSHostingController(rootView: view)
 		let window = NSWindow(contentViewController: hosting)
 		window.title = "Riff-Raff Settings"
@@ -145,6 +145,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		settingsWindowController = controller
 		controller.showWindow(nil)
 		window.makeKeyAndOrderFront(nil)
+	}
+
+	func makeSettingsView() -> SettingsView {
+		SettingsView(
+			configStore: configStore,
+			selection: settingsSelection,
+			onSearchConfigChanged: { [weak self] in self?.refreshServices() },
+			onReload: { [weak self] in self?.applyConfigFile() ?? "Configuration is unavailable." },
+			onScaleChanged: { [weak self] in
+				self?.panelController.refreshSize()
+			}
+		)
 	}
 
 	@objc private func openHelpFromMenu(_ sender: Any?) {
@@ -175,14 +187,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	@objc private func reloadConfigFile(_ sender: Any?) {
-		configStore.load()
-		hotKeyManager.register(configStore.config.hotKey)
-		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories)
-		spotlightService.scanSteamGamesAsync(enabled: configStore.config.includeSteamGames)
+		feedback.show(applyConfigFile())
+		if !panelController.isVisible { panelController.show() }
+	}
+
+	private func applyConfigFile() -> String {
+		let loaded: RiffRaffConfig
+		do {
+			loaded = try configStore.read()
+		} catch {
+			NSLog("RiffRaff: failed to read or decode configuration")
+			return "Couldn’t reload config.json. The active configuration is still in use."
+		}
+
+		var applied = loaded
+		let hotKeyFailed = loaded.hotKey != configStore.config.hotKey && !hotKeyManager.register(loaded.hotKey)
+		if hotKeyFailed { applied.hotKey = configStore.config.hotKey }
+		configStore.config = applied
+		refreshServices()
+		panelController.refreshSize()
+		return hotKeyFailed
+			? "Configuration reloaded. The new shortcut was unavailable, so \(applied.hotKey.displayString) is still active."
+			: "Configuration reloaded."
+	}
+
+	private func refreshServices() {
+		configStore.refreshInstalledBrowsers()
+		spotlightService.refreshApplicationMetadata { [weak self] in self?.queryRouter.refresh() }
+		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories) { [weak self] in
+			self?.queryRouter.refresh()
+		}
+		spotlightService.scanSteamGamesAsync(enabled: configStore.config.includeSteamGames) { [weak self] in
+			self?.queryRouter.refresh()
+		}
 		clipboardHistory.configure(
 			enabled: configStore.config.clipboardHistoryEnabled,
 			limit: configStore.config.clipboardHistoryLimit
 		)
+		queryRouter.refreshShellIndex()
 		queryRouter.refresh()
 	}
 

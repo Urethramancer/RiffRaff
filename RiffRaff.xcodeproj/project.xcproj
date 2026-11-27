@@ -50,6 +50,7 @@
       ],
       "build-settings": {
         "CLANG_CXX_LANGUAGE_STANDARD": "c++23",
+        "CODE_SIGN_ENTITLEMENTS": "RiffRaff.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "DEVELOPMENT_TEAM": "ZWL2A2VN43",
         "ENABLE_APP_SANDBOX": "NO",

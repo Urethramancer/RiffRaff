@@ -59,52 +59,47 @@ final class AlternativeAppsService {
 	}
 
 	/// Opens a file, directory, or application bundle, optionally targeting a specific opener and CLI args.
-	func open(_ targetURL: URL, withApplicationAt appURL: URL? = nil, arguments: [String] = []) {
+	func open(
+		_ targetURL: URL, withApplicationAt appURL: URL? = nil, arguments: [String] = [],
+		completion: ((Error?) -> Void)? = nil
+	) {
 		let config = NSWorkspace.OpenConfiguration()
 		config.activates = true
 		config.arguments = arguments
+		let previouslyRunning = LaunchedProcessTracker.runningAppPIDs()
+		let completed: @Sendable (NSRunningApplication?, Error?) -> Void = { app, error in
+			Task { @MainActor in
+				if error == nil {
+					self.processTracker?.recordLaunch(app, excluding: previouslyRunning)
+				} else {
+					NSLog("RiffRaff: macOS rejected an open request")
+				}
+				completion?(error)
+			}
+		}
 
 		if let appURL {
-			processTracker?.recordAppLaunch(url: appURL)
-			NSWorkspace.shared.open([targetURL], withApplicationAt: appURL, configuration: config) { _, error in
-				if let error {
-					NSLog("RiffRaff: failed to open %@ with %@: %@", targetURL.path, appURL.path, error.localizedDescription)
-				}
-			}
+			NSWorkspace.shared.open([targetURL], withApplicationAt: appURL, configuration: config, completionHandler: completed)
+		} else if targetURL.isFileURL && targetURL.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
+			NSWorkspace.shared.openApplication(at: targetURL, configuration: config, completionHandler: completed)
 		} else {
-			if targetURL.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
-				processTracker?.recordAppLaunch(url: targetURL)
-			}
-			NSWorkspace.shared.open(targetURL, configuration: config) { _, error in
-				if let error {
-					NSLog("RiffRaff: failed to open %@: %@", targetURL.path, error.localizedDescription)
-				}
-			}
+			NSWorkspace.shared.open(targetURL, configuration: config, completionHandler: completed)
 		}
 	}
 
-	/// Opens a URL string in either a configured browser (with optional arguments) or the system default browser.
-	func openURLString(_ urlString: String, browserBundleID: String?, arguments: [String] = []) {
+	func openURLString(
+		_ urlString: String, browserBundleID: String?, arguments: [String] = [], completion: ((Error?) -> Void)? = nil
+	) {
 		let normalized = normalizeURLString(urlString)
-		guard let url = URL(string: normalized) else {
-			NSLog("RiffRaff: invalid URL string: %@", urlString)
+		guard let url = URL(string: normalized), let scheme = url.scheme,
+			  !["https", "http"].contains(scheme.lowercased()) || url.host?.isEmpty == false else {
+			completion?(CocoaError(.fileReadInvalidFileName))
 			return
 		}
-
-		if let browserBundleID,
-		   let browserURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browserBundleID) {
-			open(url, withApplicationAt: browserURL, arguments: arguments)
-		} else {
-			let config = NSWorkspace.OpenConfiguration()
-			config.activates = true
-			config.arguments = arguments
-			NSWorkspace.shared.open(url, configuration: config) { _, error in
-				if let error {
-					NSLog("RiffRaff: failed to open URL %@: %@", url.absoluteString, error.localizedDescription)
-				}
-			}
-		}
+		let browserURL = browserBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+		open(url, withApplicationAt: browserURL, arguments: arguments, completion: completion)
 	}
+
 
 	func revealInFinder(_ url: URL) {
 		NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -115,9 +110,10 @@ final class AlternativeAppsService {
 		NSPasteboard.general.setString(url.path, forType: .string)
 	}
 
-	func copyString(_ value: String) {
+	@discardableResult
+	func copyString(_ value: String) -> Bool {
 		NSPasteboard.general.clearContents()
-		NSPasteboard.general.setString(value, forType: .string)
+		return NSPasteboard.general.setString(value, forType: .string)
 	}
 
 	func previewQuickLook(_ url: URL) {

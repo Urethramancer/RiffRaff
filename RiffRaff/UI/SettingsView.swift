@@ -1,12 +1,19 @@
 import AppKit
+import Observation
 import ServiceManagement
 import SwiftUI
+
+@Observable
+final class SettingsSelection {
+	var tab: SettingsTab = .general
+}
 
 /// Tabbed settings interface for hotkey, search, keywords, commands, workflows, and configuration management.
 struct SettingsView: View {
 	@Bindable var configStore: ConfigStore
-	let hotKeyManager: HotKeyManager
+	@Bindable var selection: SettingsSelection
 	var onSearchConfigChanged: () -> Void = {}
+	var onReload: () -> String
 	var onScaleChanged: () -> Void = {}
 
 	private var scale: CGFloat {
@@ -14,16 +21,17 @@ struct SettingsView: View {
 	}
 
 	var body: some View {
-		TabView {
+		TabView(selection: $selection.tab) {
 			GeneralSettingsTab(
 				configStore: configStore,
-				hotKeyManager: hotKeyManager,
 				onSearchConfigChanged: onSearchConfigChanged,
+				onReload: onReload,
 				onScaleChanged: onScaleChanged
 			)
 				.tabItem {
 					Label("General", systemImage: "gearshape")
 				}
+				.tag(SettingsTab.general)
 
 			SearchSettingsTab(
 				configStore: configStore,
@@ -32,26 +40,31 @@ struct SettingsView: View {
 				.tabItem {
 					Label("Search", systemImage: "magnifyingglass")
 				}
+				.tag(SettingsTab.search)
 
 			KeywordsSettingsTab(configStore: configStore)
 				.tabItem {
 					Label("Keywords", systemImage: "bolt")
 				}
+				.tag(SettingsTab.keywords)
 
 			DirectoryCommandsSettingsTab(configStore: configStore)
 				.tabItem {
 					Label("Commands", systemImage: "terminal")
 				}
+				.tag(SettingsTab.commands)
 
 			WorkflowsSettingsTab(configStore: configStore)
 				.tabItem {
 					Label("Workflows", systemImage: "flowchart")
 				}
+				.tag(SettingsTab.workflows)
 
 			ShellSettingsTab(configStore: configStore)
 				.tabItem {
 					Label("Shell", systemImage: "terminal.fill")
 				}
+				.tag(SettingsTab.shell)
 		}
 		.font(.system(size: 13 * scale))
 		.environment(\.uiScale, scale)
@@ -62,22 +75,24 @@ struct SettingsView: View {
 
 private struct GeneralSettingsTab: View {
 	@Bindable var configStore: ConfigStore
-	let hotKeyManager: HotKeyManager
 	let onSearchConfigChanged: () -> Void
+	let onReload: () -> String
+	@State private var reloadResult: String?
 	let onScaleChanged: () -> Void
 
 	@State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
 	@State private var loginStatusMessage: String?
+	@State private var hotKeyStatusMessage: String?
 
 	var body: some View {
 		Form {
 			Section("Summoning") {
 				LabeledContent("Global Hotkey") {
 					HotKeyRecorderButton(shortcut: configStore.config.hotKey) { updated in
-						configStore.updateHotKey(updated)
-						hotKeyManager.register(updated)
+						hotKeyStatusMessage = configStore.updateHotKey(updated) ? nil : "That shortcut is unavailable."
 					}
 				}
+				if let hotKeyStatusMessage { Text(hotKeyStatusMessage).foregroundStyle(.secondary) }
 
 				Stepper(
 					"Maximum Results: \(configStore.config.maxResults)",
@@ -182,15 +197,16 @@ private struct GeneralSettingsTab: View {
 						NSWorkspace.shared.activateFileViewerSelecting([configStore.configFileURL])
 					}
 					Button("Reload from Disk") {
-						configStore.load()
-						hotKeyManager.register(configStore.config.hotKey)
-						onSearchConfigChanged()
+						reloadResult = onReload()
 					}
 					Spacer()
 					Button("Reset to Defaults", role: .destructive) {
 						configStore.resetToDefaults()
+						onSearchConfigChanged()
+						onScaleChanged()
 					}
 				}
+				if let reloadResult { Text(reloadResult).foregroundStyle(.secondary) }
 			}
 		}
 		.formStyle(.grouped)
@@ -489,11 +505,39 @@ private struct DirectoryCommandEditor: View {
 				)
 			)
 			.font(.body.monospaced())
+			DirectoryTraitField(title: "Directory Names (comma-separated)", values: $rule.directoryNames)
+			DirectoryTraitField(title: "Child File Extensions (comma-separated)", values: $rule.childFileExtensions)
 			Toggle("Require all marker files", isOn: $rule.requireAllMarkers)
 			TextField("Shell Command", text: $rule.command)
 				.font(.body.monospaced())
 			Toggle("Open in Terminal.app instead of output drawer", isOn: $rule.runInTerminal)
 		}
 		.formStyle(.grouped)
+	}
+}
+
+private struct DirectoryTraitField: View {
+	let title: String
+	@Binding var values: [String]?
+	@State private var input = ""
+
+	var body: some View {
+		TextField(title, text: $input)
+			.onAppear { input = values?.joined(separator: ", ") ?? "" }
+			.onChange(of: input) { _, value in
+				let parsed = Self.parse(value)
+				values = parsed.isEmpty ? nil : parsed
+			}
+			.onChange(of: values) { _, value in
+				if Self.parse(input) != (value ?? []) {
+					input = value?.joined(separator: ", ") ?? ""
+				}
+			}
+	}
+
+	private static func parse(_ value: String) -> [String] {
+		value.split(separator: ",")
+			.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+			.filter { !$0.isEmpty }
 	}
 }

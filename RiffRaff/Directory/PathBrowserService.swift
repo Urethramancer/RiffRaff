@@ -90,6 +90,7 @@ final class PathBrowserService {
 		}
 
 		var childItems: [LauncherItem] = []
+		let now = Date()
 		for childURL in children {
 			let standardized = childURL.standardizedFileURL
 			if standardized == resolved.exactDirectoryURL {
@@ -109,24 +110,20 @@ final class PathBrowserService {
 			let values = try? standardized.resourceValues(forKeys: Set(keys))
 			let isPackage = values?.isPackage ?? false
 			let isDir = (values?.isDirectory ?? false) && !isPackage
-			let score = baseScore + (isDir ? 30.0 : 0.0) + usageTracker.scoreBonus(for: standardized.path)
+			let score = baseScore + (isDir ? 30.0 : 0.0) + usageTracker.scoreBonus(for: standardized.path, now: now)
 
 			childItems.append(
 				makeItem(
 					for: standardized,
 					isDirectory: isDir,
 					uti: values?.contentType?.identifier,
-					score: score
+					score: score,
+					matchClass: FuzzyMatcher.matchClass(for: baseScore)
 				)
 			)
 		}
 
-		childItems.sort {
-			if abs($0.score - $1.score) > 5.0 {
-				return $0.score > $1.score
-			}
-			return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-		}
+		childItems.sort(by: LauncherItem.ranksBefore)
 
 		items.append(contentsOf: childItems)
 		return Array(items.prefix(limit))
@@ -212,7 +209,7 @@ final class PathBrowserService {
 		return prefix
 	}
 
-	private func makeItem(for url: URL, isDirectory: Bool, uti: String? = nil, score: Double) -> LauncherItem {
+	private func makeItem(for url: URL, isDirectory: Bool, uti: String? = nil, score: Double, matchClass: Int = 1) -> LauncherItem {
 		let icon = NSWorkspace.shared.icon(forFile: url.path)
 		icon.size = NSSize(width: 32, height: 32)
 		let abbreviated = Self.formatInputPath(for: url, appendTrailingSlash: false)
@@ -224,7 +221,8 @@ final class PathBrowserService {
 			url: url,
 			uti: uti,
 			score: score,
-			icon: icon
+			icon: icon,
+			matchClass: matchClass
 		)
 	}
 }

@@ -13,6 +13,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 	private let hostingView: NSHostingView<AnyView>
 	private let commandRunner: CommandRunnerService
 	private let configStore: ConfigStore
+	private let feedback: LauncherFeedback
 	private let onShow: () -> Void
 	private let onHide: () -> Void
 
@@ -21,6 +22,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 	private var currentHeight: CGFloat = 64
 	private var lastHasResults: Bool = false
 	private var lastDrawerVisible: Bool = false
+	private var lastFeedbackVisible: Bool = false
 
 	var isVisible: Bool {
 		panel.isVisible
@@ -30,11 +32,13 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 		rootView: Content,
 		commandRunner: CommandRunnerService,
 		configStore: ConfigStore,
+		feedback: LauncherFeedback,
 		onShow: @escaping () -> Void,
 		onHide: @escaping () -> Void
 	) {
 		self.commandRunner = commandRunner
 		self.configStore = configStore
+		self.feedback = feedback
 		self.onShow = onShow
 		self.onHide = onHide
 
@@ -84,9 +88,9 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 			previousApp = front
 		}
 
+		onShow()
 		positionOnActiveScreen()
 		panel.makeKeyAndOrderFront(nil)
-		onShow()
 		NotificationCenter.default.post(name: .riffRaffDidShowLauncher, object: nil)
 	}
 
@@ -101,12 +105,13 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 	}
 
 	func refreshSize() {
-		updateSize(hasResults: lastHasResults, drawerVisible: lastDrawerVisible)
+		updateSize(hasResults: lastHasResults, drawerVisible: lastDrawerVisible, feedbackVisible: lastFeedbackVisible)
 	}
 
-	func updateSize(hasResults: Bool, drawerVisible: Bool) {
+	func updateSize(hasResults: Bool, drawerVisible: Bool, feedbackVisible: Bool) {
 		lastHasResults = hasResults
 		lastDrawerVisible = drawerVisible
+		lastFeedbackVisible = feedbackVisible
 
 		let appScale = configStore.config.uiScaleFactor
 		let fieldScale = configStore.config.searchFieldScaleFactor
@@ -116,6 +121,7 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 		if hasResults {
 			targetHeight = (356 * appScale) + searchBarHeight
 		}
+		if feedbackVisible && !hasResults { targetHeight += 100 * appScale }
 		if drawerVisible {
 			targetHeight = max(targetHeight, (176 * appScale) + searchBarHeight) + (180 * appScale)
 		}
@@ -145,7 +151,12 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 	}
 
 	func windowDidResignKey(_ notification: Notification) {
-		guard !commandRunner.isRunning && !QuickLookController.shared.isVisible else { return }
+		if feedback.isTrackingExit {
+			// The previous frontmost app may be one of the targets. Keep the result visible
+			// when macOS transfers focus to another app as the target exits.
+			return
+		}
+		guard !feedback.isTargetingFinder && !commandRunner.isRunning && !QuickLookController.shared.isVisible else { return }
 		hide(restorePreviousApp: false)
 	}
 

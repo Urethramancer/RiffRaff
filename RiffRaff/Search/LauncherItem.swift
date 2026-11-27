@@ -1,16 +1,25 @@
 import AppKit
 import Foundation
 
+enum SettingsTab: String, CaseIterable {
+	case general, search, keywords, commands, workflows, shell
+
+	var title: String { rawValue.capitalized }
+}
+
 /// Built-in utility or inline calculation action.
 enum UtilityAction: Equatable {
 	case calculator(expression: String, result: String)
-	case openSettings
+	case openSettings(SettingsTab)
 	case openHelp
 	case quitApp
 	case reloadConfig
 	case sleepDisplay
 	case sleepMac
-	case runningApps
+	case showProcesses
+	case invalidPreferences
+	case hideOthers
+	case killAll
 	case clearClipboardHistory
 }
 
@@ -25,6 +34,7 @@ enum LauncherItemKind: Equatable {
 	case workflowAction(rule: WorkflowRule, argument: String)
 	case shellCommand(command: String)
 	case runningCommand(LaunchedCommandInfo)
+	case runningApp(AppInstance)
 	case utility(UtilityAction)
 }
 
@@ -37,6 +47,7 @@ struct LauncherItem: Identifiable, Equatable {
 	let url: URL?
 	let uti: String?
 	let score: Double
+	let matchClass: Int
 	let icon: NSImage
 	let isExcluded: Bool
 
@@ -49,7 +60,8 @@ struct LauncherItem: Identifiable, Equatable {
 		uti: String?,
 		score: Double,
 		icon: NSImage,
-		isExcluded: Bool = false
+		isExcluded: Bool = false,
+		matchClass: Int = 1
 	) {
 		self.id = id
 		self.kind = kind
@@ -58,8 +70,15 @@ struct LauncherItem: Identifiable, Equatable {
 		self.url = url
 		self.uti = uti
 		self.score = score
+		self.matchClass = matchClass
 		self.icon = icon
 		self.isExcluded = isExcluded
+	}
+
+	nonisolated static func ranksBefore(_ lhs: LauncherItem, _ rhs: LauncherItem) -> Bool {
+		if lhs.matchClass != rhs.matchClass { return lhs.matchClass > rhs.matchClass }
+		if lhs.score != rhs.score { return lhs.score > rhs.score }
+		return lhs.id < rhs.id
 	}
 
 	static func == (lhs: LauncherItem, rhs: LauncherItem) -> Bool {
@@ -70,6 +89,7 @@ struct LauncherItem: Identifiable, Equatable {
 			&& lhs.url == rhs.url
 			&& lhs.uti == rhs.uti
 			&& lhs.score == rhs.score
+			&& lhs.matchClass == rhs.matchClass
 			&& lhs.isExcluded == rhs.isExcluded
 	}
 }
@@ -104,6 +124,8 @@ enum QueryMode: Equatable {
 
 /// Logical grouping inside the micro-sidebar.
 enum SidebarSection: String, CaseIterable {
+	case directoryCommands = "Directory Commands"
+	case workflows = "Workflows"
 	case commands = "Commands"
 	case openWith = "Open With"
 	case browsers = "Open in Browser"

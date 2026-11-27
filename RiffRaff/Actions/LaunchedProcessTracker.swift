@@ -11,76 +11,111 @@ nonisolated struct LaunchedCommandInfo: Identifiable, Equatable, Sendable {
 	let startedAt: Date
 }
 
-/// Tracks apps and background processes launched through Riff-Raff.
+/// A PID combined with properties that distinguish a replacement instance of the same app.
+nonisolated struct AppInstance: Hashable, Sendable {
+	let pid: pid_t
+	let launchDate: Date
+	let bundleURL: URL?
+	let bundleID: String?
+
+	init(pid: pid_t, launchDate: Date, bundleURL: URL?, bundleID: String?) {
+		self.pid = pid
+		self.launchDate = launchDate
+		self.bundleURL = bundleURL
+		self.bundleID = bundleID
+	}
+
+	init?(_ app: NSRunningApplication) {
+		guard app.processIdentifier > 0, let launchDate = app.launchDate else { return nil }
+		self.init(pid: app.processIdentifier, launchDate: launchDate,
+			bundleURL: app.bundleURL?.standardizedFileURL, bundleID: app.bundleIdentifier)
+	}
+
+	func resolve() -> NSRunningApplication? {
+		guard let app = NSRunningApplication(processIdentifier: pid),
+			  !app.isTerminated, AppInstance(app) == self else { return nil }
+		return app
+	}
+}
+
+/// Tracks app instances and background commands launched through Riff-Raff.
 @Observable
 final class LaunchedProcessTracker {
-	private(set) var launchedBundleIDs: Set<String> = []
-	private(set) var launchedAppPaths: Set<String> = []
 	private(set) var activeCommands: [LaunchedCommandInfo] = []
+	private(set) var launchedInstances: Set<AppInstance> = []
+	var frontmostAtLauncherOpen: AppInstance?
+	private var stopCommands: [UUID: () -> Void] = [:]
 
-	private var processHandles: [UUID: Process] = [:]
+	static func runningAppPIDs() -> Set<pid_t> {
+		Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+	}
 
-	func recordAppLaunch(url: URL, bundleID: String? = nil) {
-		launchedAppPaths.insert(url.standardizedFileURL.path)
-		let resolvedBundleID = bundleID ?? Bundle(url: url)?.bundleIdentifier
-		if let resolvedBundleID, !resolvedBundleID.isEmpty {
-			launchedBundleIDs.insert(resolvedBundleID)
+	func recordLaunch(_ app: NSRunningApplication?, excluding previouslyRunning: Set<pid_t>) {
+		guard let app, let instance = AppInstance(app), !previouslyRunning.contains(instance.pid),
+			  instance.pid != ProcessInfo.processInfo.processIdentifier,
+			  instance.bundleURL != nil, !app.isTerminated else { return }
+		launchedInstances.insert(instance)
+	}
+
+	func liveTrackedApps() -> [NSRunningApplication] {
+		let live = launchedInstances.compactMap { $0.resolve() }
+		let identities = Set(live.compactMap(AppInstance.init))
+		if identities != launchedInstances { launchedInstances = identities }
+		return live.sorted {
+			let a = $0.localizedName ?? ""
+			let b = $1.localizedName ?? ""
+			if a != b { return a < b }
+			return $0.processIdentifier < $1.processIdentifier
 		}
 	}
 
-	func registerRunningCommand(id: UUID, command: String, workingDirectory: URL, process: Process) {
-		let info = LaunchedCommandInfo(
-			id: id,
-			command: command,
-			workingDirectory: workingDirectory,
-			pid: process.processIdentifier,
-			startedAt: Date()
-		)
-		processHandles[id] = process
+	static func revalidatedTargets(
+		_ targets: [AppInstance], tracked: Set<AppInstance>, live: Set<AppInstance>
+	) -> [AppInstance] {
+		targets.filter { tracked.contains($0) && live.contains($0) }
+	}
+
+	func registerRunningCommand(id: UUID, command: String, workingDirectory: URL, process: Process, stop: (() -> Void)? = nil) {
+		stopCommands[id] = stop ?? {
+			if process.isRunning { process.terminate() }
+		}
+		let info = LaunchedCommandInfo(id: id, command: command, workingDirectory: workingDirectory,
+			pid: process.processIdentifier, startedAt: Date())
 		activeCommands.insert(info, at: 0)
 	}
 
 	func unregisterCommand(id: UUID) {
-		processHandles.removeValue(forKey: id)
+		stopCommands.removeValue(forKey: id)
 		activeCommands.removeAll { $0.id == id }
 	}
 
 	func terminateCommand(id: UUID) {
-		if let process = processHandles[id], process.isRunning {
-			process.terminate()
-		}
-		unregisterCommand(id: id)
+		stopCommands[id]?()
 	}
 
 	func runningApplication(forAppURL url: URL) -> NSRunningApplication? {
-		let standardizedPath = url.standardizedFileURL.path
-		if let bundleID = Bundle(url: url)?.bundleIdentifier,
-		   let match = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) {
-			return match
-		}
+		let path = url.standardizedFileURL.path
 		return NSWorkspace.shared.runningApplications.first {
-			$0.bundleURL?.standardizedFileURL.path == standardizedPath
+			!$0.isTerminated && $0.bundleURL?.standardizedFileURL.path == path
 		}
 	}
 
 	func wasLaunchedByRiffRaff(url: URL) -> Bool {
-		let standardizedPath = url.standardizedFileURL.path
-		if launchedAppPaths.contains(standardizedPath) {
-			return true
-		}
-		if let bundleID = Bundle(url: url)?.bundleIdentifier, launchedBundleIDs.contains(bundleID) {
-			return true
-		}
-		return false
+		guard let app = runningApplication(forAppURL: url) else { return false }
+		return wasLaunchedByRiffRaff(runningApp: app)
 	}
 
 	func wasLaunchedByRiffRaff(runningApp: NSRunningApplication) -> Bool {
-		if let bundleID = runningApp.bundleIdentifier, launchedBundleIDs.contains(bundleID) {
-			return true
+		guard let instance = AppInstance(runningApp) else { return false }
+		return launchedInstances.contains(instance)
+	}
+
+	func hideOtherApps() -> Int {
+		let apps = NSWorkspace.shared.runningApplications.filter {
+			$0.activationPolicy == .regular && !$0.isHidden && !$0.isTerminated
+				&& $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+				&& AppInstance($0) != frontmostAtLauncherOpen
 		}
-		if let path = runningApp.bundleURL?.standardizedFileURL.path, launchedAppPaths.contains(path) {
-			return true
-		}
-		return false
+		return apps.filter { $0.hide() }.count
 	}
 }

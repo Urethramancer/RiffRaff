@@ -5,7 +5,7 @@ A fast, keyboard-first macOS launcher inspired by Alfred, built in Swift and Swi
 ## Features
 
 - **Global Hotkey (`⌥ Space`)** — Summon Riff-Raff from anywhere (customisable in Settings).
-- **Application & Alias Search** — Fuzzy-matches installed apps across standard and custom folders (such as Unity editors), including bundle aliases (`vsc` / `vscode` → Visual Studio Code) and usage-frequency ranking.
+- **Application & Alias Search** — Fuzzy-matches installed apps across standard and custom folders (such as Unity editors), including bundle aliases and acronyms. Exact and prefix matches come first, with frequency and recency helping order results within each match class.
 - **Steam Library Discovery** — Automatically reads Steam `libraryfolders.vdf` and `appmanifest_*.acf` manifests so installed Steam games launch directly via `steam://rungameid/…`.
 - **Path Exclusions (`⌘.`)** — Hides noisy paths such as Xcode `DerivedData` and `Build/Products` debug builds by default; press `⌘.` inside the launcher to toggle visibility when needed.
 - **LaunchServices Micro-Sidebar (`Tab` / `⌘1`–`⌘9`)** — Inspect alternative openers (`Open With`), Quick Look (`⌘Y`), Reveal in Finder (`⌘R`), Copy Path (`⌘C`), Move to Trash, and Open in Terminal (`⌘T`).
@@ -31,4 +31,32 @@ xcodebuild -project RiffRaff.xcodeproj -scheme RiffRaff -configuration Debug tes
 
 ## Configuration
 
-Configuration is stored in `~/Library/Application Support/RiffRaff/config.json` and can be edited via **Settings (`⌘,`)** across **General**, **Search**, **Keywords**, **Commands**, and **Workflows**.
+Configuration is stored in `~/Library/Application Support/RiffRaff/config.json` and can be edited via **Settings (`⌘,`)** across **General**, **Search**, **Keywords**, **Commands**, **Workflows**, and **Shell**.
+
+### Shell and directory commands
+
+Type `!command` to run in the configured shell directory. Highlight a directory in search or path results and press `!` to use that directory. Return runs in the output drawer, and the **Run in Terminal.app** sidebar action uses the same directory. Close the drawer with Escape, then press Escape again to restore the original filter and selection.
+
+Press `⌘⇧F` to target the front Finder window’s folder while keeping the shell command you have typed. macOS asks for Finder Automation access on first use.
+
+Directory commands appear near the top of the sidebar with their command, working directory, destination, and match evidence. In **Settings → Commands**, use `directoryNames` and `childFileExtensions` for case-insensitive folder names and visible files directly in the folder. Each populated group must match at least one value, alongside the rule’s existing marker conditions.
+
+In **Settings → Shell**, **PATH Completion** defaults to **Full PATH**. Choose **Prefer Non-System Tools** to put other tools first, or **Hide System Tools for Short Prefixes** to hide system suggestions until you type three characters. Exact executable names are always eligible. System locations are `/bin`, `/sbin`, `/usr/bin`, and `/usr/sbin`. PATH order still determines which copy of a duplicate executable runs.
+
+### Launcher commands
+
+| Command | Action |
+| --- | --- |
+| `@reload` | Reload config and refresh services. The active config stays in use if the file cannot be read or decoded. |
+| `@prefs [tab]` | Open General, Search, Keywords, Commands, Workflows, or Shell. |
+| `@procs [filter]` | List running apps and tracked shell jobs by name or PID. Return stops a selected shell job. |
+| `@hide-others` | Hide visible regular apps while keeping the app that was frontmost when the launcher opened. |
+| `@kill-all` | Review live apps started by Riff-Raff, then press Return again to force quit the listed instances. Escape cancels. |
+
+Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` requests a quit, and `⌘K` force quits. Quit confirmations follow the General settings. Riff-Raff reports when a request is accepted and when the app exits.
+
+### Workflows
+
+Run a keyword workflow with Return, or choose a file or folder workflow in the sidebar. Use **Preview Workflow** in the sidebar to inspect the ordered steps, resolved values and shell directories, and failure policies. Values that depend on earlier shell output are marked as pending.
+
+Shell steps support an optional `workingDirectory` relative to the workflow’s base directory, with support for `~`, and a positive `timeoutSeconds` for in-app execution. Steps stop the workflow on failure by default. Enable `continueOnError` to run subsequent steps and retain the failed final status. Terminal steps advance when macOS accepts the hand-off.

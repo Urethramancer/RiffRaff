@@ -19,7 +19,7 @@ final class UsageTracker {
 
 	func recordUse(for key: String, at date: Date = Date()) {
 		var current = records[key] ?? Record(count: 0, lastUsed: date)
-		current.count += 1
+		current.count = min(current.count, Int.max - 1) + 1
 		current.lastUsed = date
 		records[key] = current
 		save()
@@ -28,10 +28,24 @@ final class UsageTracker {
 	/// Returns a positive ranking bonus based on launch frequency and recency.
 	func scoreBonus(for key: String, now: Date = Date()) -> Double {
 		guard let record = records[key] else { return 0 }
-		let frequencyScore = log2(Double(record.count) + 1.0) * 18.0
+		let count = Double(max(0, record.count))
+		let frequencyScore = 30 * count / (count + 8)
 		let hoursSinceUse = max(0, now.timeIntervalSince(record.lastUsed) / 3600.0)
 		let recencyScore = 25.0 / (1.0 + hoursSinceUse / 24.0)
 		return frequencyScore + recencyScore
+	}
+
+	func shellScores(for names: [String], now: Date = Date()) -> [String: Double] {
+		let total = names.reduce(0.0) { $0 + Double(max(0, records["shell:\($1)"]?.count ?? 0)) }
+		// A symmetric Dirichlet prior contributes one observation per eligible executable.
+		let denominator = total + Double(names.count)
+		guard denominator > 0 else { return [:] }
+		return Dictionary(uniqueKeysWithValues: names.map { name in
+			let record = records["shell:\(name)"]
+			let frequency = (Double(max(0, record?.count ?? 0)) + 1) / denominator
+			let recency = record.map { exp(-max(0, now.timeIntervalSince($0.lastUsed)) / (7 * 86_400)) } ?? 0
+			return (name, frequency + 0.1 * recency)
+		})
 	}
 
 	private func load() {
@@ -52,7 +66,9 @@ final class UsageTracker {
 			do {
 				let dir = targetURL.deletingLastPathComponent()
 				try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-				let data = try JSONEncoder().encode(snapshot)
+				let encoder = JSONEncoder()
+				encoder.outputFormatting = .sortedKeys
+				let data = try encoder.encode(snapshot)
 				try data.write(to: targetURL, options: .atomic)
 			} catch {
 				NSLog("RiffRaff: failed to save usage history: %@", error.localizedDescription)

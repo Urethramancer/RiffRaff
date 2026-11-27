@@ -56,6 +56,13 @@ struct ShellSettingsTab: View {
 				}
 				.pickerStyle(.segmented)
 
+				Picker("PATH Completion", selection: $configStore.config.pathCompletionMode) {
+					ForEach(PathCompletionMode.allCases) { mode in
+						Text(mode.title).tag(mode)
+					}
+				}
+				.onChange(of: configStore.config.pathCompletionMode) { _, _ in configStore.save() }
+
 				if configStore.config.useCustomCommandPath {
 					List(selection: $selectedPathDir) {
 						ForEach(configStore.config.customCommandPathDirectories, id: \.self) { dir in

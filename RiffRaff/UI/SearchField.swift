@@ -10,6 +10,8 @@ struct SearchFieldKeyHandlers {
 	var onTab: () -> Bool
 	var onSubmit: () -> Void
 	var onCancel: () -> Void
+	var onBang: () -> Bool
+	var onFinderFolder: () -> Void
 	var onCommandDigit: (Int) -> Bool
 	var onCommandUp: () -> Bool
 	var onCommandKey: (String) -> Bool
@@ -24,7 +26,12 @@ final class KeyInterceptingNSTextField: NSTextField {
 			return super.performKeyEquivalent(with: event)
 		}
 
-		let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+		let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
+		if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "f",
+		   let keyHandlers {
+			keyHandlers.onFinderFolder()
+			return true
+		}
 		if flags == .command, let chars = event.charactersIgnoringModifiers {
 			if let digit = Int(chars), (1...9).contains(digit) {
 				if keyHandlers?.onCommandDigit(digit) == true {
@@ -82,6 +89,7 @@ struct SearchField: NSViewRepresentable {
 		field.keyHandlers = handlers
 
 		context.coordinator.observePanelShow(for: field)
+		context.coordinator.interceptBang(for: field)
 		return field
 	}
 
@@ -104,6 +112,7 @@ struct SearchField: NSViewRepresentable {
 		@Binding var text: String
 		var handlers: SearchFieldKeyHandlers
 		private var showObserver: NSObjectProtocol?
+		private var keyMonitor: Any?
 
 		init(text: Binding<String>, handlers: SearchFieldKeyHandlers) {
 			self._text = text
@@ -111,8 +120,19 @@ struct SearchField: NSViewRepresentable {
 		}
 
 		deinit {
+			if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
 			if let showObserver {
 				NotificationCenter.default.removeObserver(showObserver)
+			}
+		}
+
+		func interceptBang(for field: NSTextField) {
+			keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak field] event in
+				guard let field, let window = field.window, event.window === window, window.isKeyWindow,
+					  window.firstResponder === field || window.firstResponder === field.currentEditor(),
+					  event.characters == "!", event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+					  self?.handlers.onBang() == true else { return event }
+				return nil
 			}
 		}
 

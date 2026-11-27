@@ -88,7 +88,8 @@ struct MicroSidebarRow: View {
 					Text(subtitle)
 						.font(.system(size: 10 * uiScale, design: .monospaced))
 						.foregroundStyle(.secondary)
-						.lineLimit(1)
+						.lineLimit(action.section == .directoryCommands ? nil : 1)
+						.fixedSize(horizontal: false, vertical: action.section == .directoryCommands)
 						.truncationMode(.tail)
 				}
 			}

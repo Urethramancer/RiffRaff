@@ -177,7 +177,18 @@ private struct WorkflowRuleEditor: View {
 
 						if stepBinding.wrappedValue.kind == .shellCommand {
 							Toggle("Run in Terminal.app", isOn: stepBinding.runInTerminal)
+							TextField("Working Directory (optional)", text: Binding(
+								get: { stepBinding.workingDirectory.wrappedValue ?? "" },
+								set: { stepBinding.workingDirectory.wrappedValue = $0.isEmpty ? nil : $0 }
+							))
+							if !stepBinding.runInTerminal.wrappedValue {
+								WorkflowTimeoutField(seconds: stepBinding.timeoutSeconds)
+							}
 						}
+						Toggle("Continue after failure", isOn: Binding(
+							get: { stepBinding.continueOnError.wrappedValue ?? false },
+							set: { stepBinding.continueOnError.wrappedValue = $0 ? true : nil }
+						))
 					}
 					.padding(.vertical, 4)
 				}
@@ -188,5 +199,29 @@ private struct WorkflowRuleEditor: View {
 			}
 		}
 		.formStyle(.grouped)
+	}
+}
+
+private struct WorkflowTimeoutField: View {
+	@Binding var seconds: Double?
+	@State private var input = ""
+
+	var body: some View {
+		TextField("Timeout in Seconds (optional)", text: $input)
+			.onAppear { input = seconds.map { String($0) } ?? "" }
+			.onChange(of: input) { _, value in
+				if value.isEmpty {
+					seconds = nil
+				} else if let timeout = Double(value), timeout.isFinite {
+					seconds = timeout
+				}
+			}
+			.onChange(of: seconds) { _, value in
+				if Double(input) != value { input = value.map { String($0) } ?? "" }
+			}
+		if !input.isEmpty && (Double(input).map { $0.isFinite && $0 > 0 } != true) {
+			Text("Enter a positive number of seconds.")
+				.foregroundStyle(.secondary)
+		}
 	}
 }

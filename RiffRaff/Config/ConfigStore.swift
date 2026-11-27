@@ -18,12 +18,20 @@ final class ConfigStore {
 	private(set) var installedBrowsers: [BrowserInfo] = []
 	let configFileURL: URL
 
-	var onHotKeyChanged: ((HotKeyShortcut) -> Void)?
+	var onHotKeyChanged: ((HotKeyShortcut) -> Bool)?
 
 	init(configFileURL: URL? = nil) {
 		self.configFileURL = configFileURL ?? Self.defaultConfigURL()
 		self.config = .defaultConfig
-		load()
+		if FileManager.default.fileExists(atPath: self.configFileURL.path) {
+			do {
+				config = try read()
+			} catch {
+				NSLog("RiffRaff: failed to read or decode configuration")
+			}
+		} else {
+			save()
+		}
 		refreshInstalledBrowsers()
 	}
 
@@ -37,22 +45,9 @@ final class ConfigStore {
 		defaultAppSupportDirectory().appendingPathComponent("config.json")
 	}
 
-	func load() {
-		let fm = FileManager.default
-		guard fm.fileExists(atPath: configFileURL.path) else {
-			config = .defaultConfig
-			save()
-			return
-		}
-
-		do {
-			let data = try Data(contentsOf: configFileURL)
-			let decoder = JSONDecoder()
-			config = try decoder.decode(RiffRaffConfig.self, from: data)
-		} catch {
-			NSLog("RiffRaff: failed to decode config at %@: %@", configFileURL.path, error.localizedDescription)
-			config = .defaultConfig
-		}
+	func read() throws -> RiffRaffConfig {
+		let data = try Data(contentsOf: configFileURL)
+		return try JSONDecoder().decode(RiffRaffConfig.self, from: data)
 	}
 
 	func save() {
@@ -68,17 +63,22 @@ final class ConfigStore {
 		}
 	}
 
-	func updateHotKey(_ shortcut: HotKeyShortcut) {
-		guard config.hotKey != shortcut else { return }
+	@discardableResult
+	func updateHotKey(_ shortcut: HotKeyShortcut) -> Bool {
+		guard config.hotKey != shortcut else { return true }
+		guard onHotKeyChanged?(shortcut) != false else { return false }
 		config.hotKey = shortcut
 		save()
-		onHotKeyChanged?(shortcut)
+		return true
 	}
 
 	func resetToDefaults() {
+		let previousShortcut = config.hotKey
 		config = .defaultConfig
+		if config.hotKey != previousShortcut, onHotKeyChanged?(config.hotKey) == false {
+			config.hotKey = previousShortcut
+		}
 		save()
-		onHotKeyChanged?(config.hotKey)
 	}
 
 	func refreshInstalledBrowsers() {

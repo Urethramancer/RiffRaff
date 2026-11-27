@@ -9,7 +9,8 @@ struct LauncherView: View {
 	let directorySummary: DirectorySummaryService
 	let commandRunner: CommandRunnerService
 	let processTracker: LaunchedProcessTracker
-	let onSizeChange: (Bool, Bool) -> Void
+	let feedback: LauncherFeedback
+	let onSizeChange: (Bool, Bool, Bool) -> Void
 	let onDismiss: (Bool) -> Void
 	let onOpenSettings: () -> Void
 
@@ -18,6 +19,14 @@ struct LauncherView: View {
 	@State private var selectedSidebarIndex: Int = 0
 	@State private var sidebarActions: [MicroSidebarAction] = []
 	@State private var lastQuery: String = ""
+	@State private var shellOrigin: (query: String, itemID: String?)?
+	@State private var restoredSelectionID: String?
+	@State private var runningAppState: SelectedAppState?
+
+	private struct SelectedAppState: Equatable {
+		let instance: AppInstance
+		let hidden: Bool
+	}
 
 	private var scale: CGFloat {
 		configStore.config.uiScaleFactor
@@ -35,6 +44,9 @@ struct LauncherView: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			searchBar
+			if let message = feedback.message {
+				feedbackBanner(message)
+			}
 
 			if !queryRouter.results.isEmpty {
 				Divider()
@@ -69,32 +81,75 @@ struct LauncherView: View {
 			RoundedRectangle(cornerRadius: 14 * scale, style: .continuous)
 				.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
 		)
-		.onChange(of: queryRouter.results) { _, newResults in
+		.onChange(of: queryRouter.results) { oldResults, newResults in
 			let currentQuery = queryRouter.query
-			let isSameQueryUpdate = (currentQuery == lastQuery)
+			let sameQuery = currentQuery == lastQuery
 			lastQuery = currentQuery
-
-			if isSameQueryUpdate,
-			   let previousID = selectedItem?.id,
-			   let preservedIndex = newResults.firstIndex(where: { $0.id == previousID }) {
-				selectedResultIndex = preservedIndex
-				syncSelectionSideEffects(for: newResults[preservedIndex], resetSidebarFocus: false)
+			let previousID = oldResults.indices.contains(selectedResultIndex) ? oldResults[selectedResultIndex].id : nil
+			let wantedID = restoredSelectionID ?? (sameQuery ? previousID : nil)
+			if let wantedID, let index = newResults.firstIndex(where: { $0.id == wantedID }) {
+				selectedResultIndex = index
+				restoredSelectionID = nil
+				syncSelectionSideEffects(for: newResults[index], resetSidebarFocus: !sameQuery)
 			} else {
 				selectedResultIndex = 0
-				isSidebarFocused = false
-				selectedSidebarIndex = 0
-				syncSelectionSideEffects(for: newResults.first, resetSidebarFocus: true)
+				syncSelectionSideEffects(for: newResults.first)
 			}
-			onSizeChange(!newResults.isEmpty, commandRunner.isDrawerVisible)
+			updateSize()
 		}
 		.onChange(of: selectedResultIndex) { _, _ in
-			isSidebarFocused = false
-			selectedSidebarIndex = 0
 			syncSelectionSideEffects(for: selectedItem)
 		}
-		.onChange(of: commandRunner.isDrawerVisible) { _, drawerVisible in
-			onSizeChange(!queryRouter.results.isEmpty, drawerVisible)
+		.onChange(of: commandRunner.isDrawerVisible) { _, _ in updateSize() }
+		.onChange(of: configStore.config) { _, _ in syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false) }
+		.onChange(of: feedback.message != nil) { _, _ in updateSize() }
+		.onReceive(NotificationCenter.default.publisher(for: .riffRaffDidShowLauncher)) { _ in
+			if queryRouter.query.isEmpty {
+				clearShellContext()
+				restoredSelectionID = nil
+			}
 		}
+		.task {
+			while !Task.isCancelled {
+				refreshLiveSelection()
+				try? await Task.sleep(for: .milliseconds(400))
+			}
+		}
+	}
+
+	private func updateSize() {
+		onSizeChange(!queryRouter.results.isEmpty, commandRunner.isDrawerVisible, feedback.message != nil)
+	}
+
+	private func refreshLiveSelection() {
+		queryRouter.refreshProcesses()
+		let app: NSRunningApplication?
+		switch selectedItem?.kind {
+		case .application:
+			app = selectedItem?.url.flatMap { processTracker.runningApplication(forAppURL: $0) }
+		case .runningApp(let instance):
+			app = instance.resolve()
+		default:
+			app = nil
+		}
+		let state = app.flatMap { live in AppInstance(live).map { SelectedAppState(instance: $0, hidden: live.isHidden) } }
+		if state != runningAppState {
+			runningAppState = state
+			syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false)
+		}
+	}
+
+	private func feedbackBanner(_ message: String) -> some View {
+		ScrollView {
+			Text(message)
+				.font(.system(size: 12 * scale, weight: feedback.isConfirmation ? .semibold : .regular))
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.padding(.horizontal, 16 * scale)
+				.padding(.vertical, 8 * scale)
+				.textSelection(.enabled)
+		}
+		.frame(maxHeight: min(CGFloat(message.split(separator: "\n").count) * 18 + 20, 100) * scale)
+		.background(Color.accentColor.opacity(0.09))
 	}
 
 	private var searchBar: some View {
@@ -122,7 +177,14 @@ struct LauncherView: View {
 			}
 
 			SearchField(
-				text: $queryRouter.query,
+				text: Binding(get: { queryRouter.query }, set: { value in
+					feedback.show(nil)
+					if !value.trimmingCharacters(in: .whitespaces).hasPrefix("!") {
+						clearShellContext()
+					}
+					restoredSelectionID = nil
+					queryRouter.query = value
+				}),
 				placeholder: "Launch apps, files, !shell, @help, or ~/ path…",
 				scale: fieldScale,
 				handlers: makeKeyHandlers()
@@ -173,6 +235,8 @@ struct LauncherView: View {
 							if selectedResultIndex == index {
 								executePrimarySelected()
 							} else {
+								if feedback.isConfirmation { feedback.show(nil) }
+								restoredSelectionID = nil
 								selectedResultIndex = index
 							}
 						}
@@ -191,54 +255,62 @@ struct LauncherView: View {
 	}
 
 	private var microSidebar: some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: 10 * scale) {
-				if let item = selectedItem {
-					HStack(spacing: 8 * scale) {
-						Image(nsImage: item.icon)
-							.resizable()
-							.frame(width: 24 * scale, height: 24 * scale)
-						VStack(alignment: .leading, spacing: 1) {
-							Text(item.title)
-								.font(.system(size: 12 * scale, weight: .semibold))
-								.lineLimit(1)
-							Text(item.subtitle)
-								.font(.system(size: 10 * scale))
-								.foregroundStyle(.secondary)
-								.lineLimit(1)
-								.truncationMode(.middle)
+		ScrollViewReader { proxy in
+			ScrollView {
+				VStack(alignment: .leading, spacing: 10 * scale) {
+					if let item = selectedItem {
+						HStack(spacing: 8 * scale) {
+							Image(nsImage: item.icon)
+								.resizable()
+								.frame(width: 24 * scale, height: 24 * scale)
+							VStack(alignment: .leading, spacing: 1) {
+								Text(item.title)
+									.font(.system(size: 12 * scale, weight: .semibold))
+									.lineLimit(1)
+								Text(item.subtitle)
+									.font(.system(size: 10 * scale))
+									.foregroundStyle(.secondary)
+									.lineLimit(1)
+									.truncationMode(.middle)
+							}
 						}
-					}
-					.padding(.horizontal, 4 * scale)
+						.padding(.horizontal, 4 * scale)
 
-					if item.kind == .directory, let summary = directorySummary.currentSummary {
-						DirectorySummaryCard(summary: summary)
-					}
+						let grouped = groupedSidebarActions()
+						ForEach(grouped, id: \.section) { group in
+							VStack(alignment: .leading, spacing: 3 * scale) {
+								Text(group.section.rawValue.uppercased())
+									.font(.system(size: 9.5 * scale, weight: .semibold))
+									.foregroundStyle(.secondary)
+									.padding(.horizontal, 6 * scale)
+									.padding(.top, 2 * scale)
 
-					let grouped = groupedSidebarActions()
-					ForEach(grouped, id: \.section) { group in
-						VStack(alignment: .leading, spacing: 3 * scale) {
-							Text(group.section.rawValue.uppercased())
-								.font(.system(size: 9.5 * scale, weight: .semibold))
-								.foregroundStyle(.secondary)
-								.padding(.horizontal, 6 * scale)
-								.padding(.top, 2 * scale)
-
-							ForEach(group.items, id: \.action.id) { entry in
-								MicroSidebarRow(
-									action: entry.action,
-									isFocused: isSidebarFocused && entry.flatIndex == selectedSidebarIndex
-								)
-								.contentShape(Rectangle())
-								.onTapGesture {
-									entry.action.perform()
+								ForEach(group.items, id: \.action.id) { entry in
+									MicroSidebarRow(
+										action: entry.action,
+										isFocused: isSidebarFocused && entry.flatIndex == selectedSidebarIndex
+									)
+									.id(entry.action.id)
+									.contentShape(Rectangle())
+									.onTapGesture {
+										entry.action.perform()
+									}
 								}
 							}
 						}
+						if item.kind == .directory, let summary = directorySummary.currentSummary {
+							DirectorySummaryCard(summary: summary)
+						}
+
 					}
 				}
+				.padding(10)
 			}
-			.padding(10)
+			.onChange(of: selectedSidebarIndex) { _, index in
+				if isSidebarFocused, sidebarActions.indices.contains(index) {
+					proxy.scrollTo(sidebarActions[index].id)
+				}
+			}
 		}
 	}
 
@@ -280,6 +352,7 @@ struct LauncherView: View {
 	}
 
 	private func executePrimarySelected() {
+		if feedback.submitConfirmation() { return }
 		if isSidebarFocused, sidebarActions.indices.contains(selectedSidebarIndex) {
 			sidebarActions[selectedSidebarIndex].perform()
 			return
@@ -290,9 +363,47 @@ struct LauncherView: View {
 		}
 	}
 
+	private func clearShellContext() {
+		shellOrigin = nil
+		queryRouter.setShellDirectory(nil)
+	}
+
+	private func enterShell(in directory: URL, command: String = "") {
+		if !queryRouter.query.trimmingCharacters(in: .whitespaces).hasPrefix("!"), !queryRouter.query.isEmpty {
+			shellOrigin = (queryRouter.query, selectedItem?.id)
+		}
+		restoredSelectionID = nil
+		queryRouter.setShellDirectory(directory)
+		queryRouter.query = command.isEmpty ? "!" : "!\(command)"
+		feedback.show(nil)
+	}
+
+	private func targetFinderFolder() {
+		let command: String
+		if case .shellCommand = queryRouter.mode {
+			let input = queryRouter.query.drop(while: { $0.isWhitespace })
+			command = String(input.dropFirst())
+		} else {
+			command = ""
+		}
+		feedback.isTargetingFinder = true
+		defer {
+			NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible })?.makeKeyAndOrderFront(nil)
+			feedback.isTargetingFinder = false
+		}
+		do {
+			enterShell(in: try FinderFolder.frontWindowDirectory(), command: command)
+		} catch {
+			feedback.show(error.localizedDescription)
+		}
+	}
+
+
 	private func makeKeyHandlers() -> SearchFieldKeyHandlers {
 		SearchFieldKeyHandlers(
 			onMoveUp: {
+				if feedback.isConfirmation { feedback.show(nil) }
+				restoredSelectionID = nil
 				if isSidebarFocused {
 					if selectedSidebarIndex > 0 {
 						selectedSidebarIndex -= 1
@@ -302,6 +413,8 @@ struct LauncherView: View {
 				}
 			},
 			onMoveDown: {
+				if feedback.isConfirmation { feedback.show(nil) }
+				restoredSelectionID = nil
 				if isSidebarFocused {
 					if selectedSidebarIndex + 1 < sidebarActions.count {
 						selectedSidebarIndex += 1
@@ -337,11 +450,7 @@ struct LauncherView: View {
 				}
 				if case .shellCommand(let command) = queryRouter.mode,
 				   !command.contains(where: { $0.isWhitespace }) {
-					if let completed = ShellCommandService.tabComplete(
-						currentInput: queryRouter.query,
-						pathDirectories: configStore.config.resolvedCommandPathDirectories(),
-						selectedItem: selectedItem
-					) {
+					if let completed = queryRouter.completeShell(selectedItem: selectedItem) {
 						queryRouter.query = completed
 					}
 					return true
@@ -357,15 +466,30 @@ struct LauncherView: View {
 				executePrimarySelected()
 			},
 			onCancel: {
-				if isSidebarFocused {
-					isSidebarFocused = false
+				if feedback.isConfirmation {
+					feedback.show(nil)
 				} else if commandRunner.isDrawerVisible {
 					commandRunner.closeDrawer()
+				} else if case .shellCommand = queryRouter.mode, let origin = shellOrigin {
+					clearShellContext()
+					feedback.show(nil)
+					restoredSelectionID = origin.itemID
+					queryRouter.query = origin.query
+				} else if isSidebarFocused {
+					isSidebarFocused = false
 				} else {
+					clearShellContext()
 					onDismiss(true)
 				}
 			},
+			onBang: {
+				guard selectedItem?.kind == .directory, let url = selectedItem?.url else { return false }
+				enterShell(in: url)
+				return true
+			},
+			onFinderFolder: { targetFinderFolder() },
 			onCommandDigit: { digit in
+				guard !feedback.isConfirmation else { return true }
 				if let action = sidebarActions.first(where: { $0.shortcutNumber == digit }) {
 					action.perform()
 					return true
@@ -381,6 +505,7 @@ struct LauncherView: View {
 				return false
 			},
 			onCommandKey: { key in
+				if feedback.isConfirmation && ["q", "h", "k"].contains(key) { return true }
 				if key == "," {
 					onOpenSettings()
 					return true
@@ -402,6 +527,10 @@ struct LauncherView: View {
 						return true
 					}
 				case "t":
+					if case .shellCommand = item.kind, let action = sidebarActions.first(where: { $0.id.hasPrefix("shell-term:") }) {
+						action.perform()
+						return true
+					}
 					if item.kind == .directory, let url = item.url {
 						commandRunner.openInTerminal(directoryURL: url)
 						onDismiss(false)
@@ -418,20 +547,17 @@ struct LauncherView: View {
 						return true
 					}
 				case "q":
-					if item.kind == .application,
-					   let action = sidebarActions.first(where: { $0.id.hasPrefix("app-quit:") }) {
+					if let action = sidebarActions.first(where: { $0.id.hasPrefix("app-quit:") }) {
 						action.perform()
 						return true
 					}
 				case "h":
-					if item.kind == .application,
-					   let action = sidebarActions.first(where: { $0.id.hasPrefix("app-hide:") }) {
+					if let action = sidebarActions.first(where: { $0.id.hasPrefix("app-hide:") }) {
 						action.perform()
 						return true
 					}
 				case "k":
-					if item.kind == .application,
-					   let action = sidebarActions.first(where: { $0.id.hasPrefix("app-force-quit:") }) {
+					if let action = sidebarActions.first(where: { $0.id.hasPrefix("app-force-quit:") }) {
 						action.perform()
 						return true
 					}

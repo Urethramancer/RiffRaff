@@ -67,7 +67,7 @@ struct HelpView: View {
 				shortcutRow("←", "Return focus from the micro-sidebar to the results list")
 				shortcutRow("⌘ 1 – ⌘ 9", "Trigger numbered micro-sidebar actions directly")
 				shortcutRow("⌘ ,", "Open Riff-Raff Settings")
-				shortcutRow("Esc", "Return from sidebar, close output drawer, or dismiss Riff-Raff")
+				shortcutRow("Esc", "Cancel an inline confirmation, close output, restore the original shell filter, or dismiss Riff-Raff")
 			}
 			helpCard("Quick Prefixes") {
 				shortcutRow("/  ~  ./  ../", "Browse directories and run project build commands")
@@ -78,10 +78,10 @@ struct HelpView: View {
 			}
 
 		case .search:
-			topicHeader("Searching Apps, Files & Games", subtitle: "Instant fuzzy matching with usage-frequency ranking.")
+			topicHeader("Searching Apps, Files & Games", subtitle: "Exact and prefix matches first, with frequency and recency within each match class.")
 			helpCard("Applications & Aliases") {
 				bullet("Type any part of an app name or common alias (such as vsc for Visual Studio Code).")
-				bullet("Apps already running show a status badge and support ⌘Q (Quit), ⌘H (Hide), and ⌘K (Force Quit / SIGKILL).")
+				bullet("Selected running apps show available ⌘Q (Quit), ⌘H (Hide), and ⌘K (Force Quit) actions. Quit confirmations follow Settings → General.")
 				bullet("Add extra application folders (such as Unity editors) in Settings → Search.")
 			}
 			helpCard("Files, Steam & Path Exclusions") {
@@ -111,27 +111,33 @@ struct HelpView: View {
 				bullet("Press ⌘↑ to jump up one directory level.")
 			}
 			helpCard("Project Directory Commands") {
-				bullet("Selecting a folder displays a live file/media summary card and matching build/run commands in the micro-sidebar.")
+				bullet("The sidebar shows matching commands with their working directory, destination, and evidence above the folder summary.")
 				bullet("Built-in presets match Go (go.mod), Swift (Package.swift), Meh (mehkfile / *.meh / *.mod), Creo (fiat), Cargo, Make, NPM, and Git.")
-				bullet("Customise markers and commands in Settings → Commands.")
+				bullet("In Settings → Commands, match case-insensitive folder names and visible child-file extensions alongside existing markers. Each populated group must match.")
 			}
 
 		case .shell:
 			topicHeader("Shell Commands (!)", subtitle: "Run ad-hoc shell commands in a transient output window.")
 			helpCard("Running Commands") {
 				bullet("Start your query with ! followed by any shell command, such as !ls -la or !git status.")
-				bullet("Press ↩ to execute in Riff-Raff's transient output drawer with Stop, Rerun, and Copy buttons.")
-				bullet("Use the micro-sidebar's Run in Terminal.app action when you need an interactive Terminal session.")
+				bullet("Highlight a directory and press ! to run there. Escape closes any open drawer, then restores the original filter and selection.")
+				bullet("Return runs in the output drawer. Run in Terminal.app uses the same working directory.")
+				shortcutRow("⌘⇧F", "Use the front Finder window’s folder and keep the typed shell command. macOS asks for Finder Automation access on first use.")
 			}
 			helpCard("Tab Completion & Preferences") {
 				bullet("Type ! (or a partial command name such as !gi) and press Tab before typing arguments to complete executables from PATH.")
-				bullet("Configure the default working directory (defaults to $HOME) and choose between System $PATH or a custom directory list in Settings → Shell.")
+				bullet("Settings → Shell controls the default working directory and PATH directories. Completion can use full PATH, prefer non-system tools, or hide system suggestions for prefixes under three characters. Exact executable names remain eligible.")
 			}
 
 		case .internalCommands:
 			topicHeader("Internal Commands (@)", subtitle: "Built-in commands for controlling Riff-Raff directly from the search bar.")
 			helpCard("Available Commands") {
 				shortcutRow("@help", "Open this Riff-Raff Help window")
+				shortcutRow("@reload", "Reload config and refresh services")
+				shortcutRow("@prefs [tab]", "Open General, Search, Keywords, Commands, Workflows, or Shell")
+				shortcutRow("@procs [filter]", "Find running apps and tracked shell jobs by name or PID")
+				shortcutRow("@hide-others", "Hide visible regular apps and keep the previously frontmost app")
+				shortcutRow("@kill-all", "Review live apps started by Riff-Raff, then press Return to force quit")
 				shortcutRow("@quit", "Quit Riff-Raff immediately")
 			}
 
@@ -143,7 +149,9 @@ struct HelpView: View {
 			}
 			helpCard("Multi-Step Workflows") {
 				bullet("Chain Shell Command, Open URL, Launch App, Copy to Clipboard, and Reveal in Finder steps in Settings → Workflows.")
-				bullet("Use placeholders {path}, {dir}, {name}, {query}, and {prev} (output of the previous step) in step values.")
+				bullet("Use {path}, {dir}, {name}, {query}, and {prev} (most recent in-app shell output). Preview Workflow in the sidebar shows resolved steps and marks pending output.")
+				bullet("Shell steps may specify a working directory and in-app timeout. Terminal steps advance on hand-off acceptance.")
+				bullet("A failure stops the workflow unless the step enables Continue after failure. The final status still reports the failure.")
 			}
 		}
 	}
