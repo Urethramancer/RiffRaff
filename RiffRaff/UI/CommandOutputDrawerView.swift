@@ -49,10 +49,7 @@ struct CommandOutputDrawerView: View {
 						.controlSize(.mini)
 				}
 
-				Button("Copy") {
-					NSPasteboard.general.clearContents()
-					NSPasteboard.general.setString(commandRunner.outputText, forType: .string)
-				}
+				Button("Copy") { commandRunner.copyOutput() }
 				.buttonStyle(.bordered)
 				.controlSize(.mini)
 

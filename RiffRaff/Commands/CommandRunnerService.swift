@@ -14,7 +14,8 @@ final class CommandRunnerService {
 	private(set) var duration: TimeInterval?
 
 	private var currentProcess: Process?
-	private var drawerOwner: UUID?
+	private(set) var drawerOwner: UUID?
+	private var copyPreviewOutput: (() -> Void)?
 	private var stopWorkflow: (() -> Void)?
 	private(set) var canRerun = false
 	private let maxOutputCharacters = 200_000
@@ -55,6 +56,7 @@ final class CommandRunnerService {
 
 		cancel()
 		stopWorkflow = nil
+		copyPreviewOutput = nil
 
 		isDrawerVisible = true
 		isRunning = true
@@ -123,7 +125,8 @@ final class CommandRunnerService {
 		}
 	}
 
-	func showPreview(title: String, workingDirectory: URL, output: String) {
+	func showPreview(title: String, workingDirectory: URL?, output: String, copyOutput: (() -> Void)? = nil) {
+		copyPreviewOutput = copyOutput
 		drawerOwner = UUID()
 		stopWorkflow = nil
 		currentProcess = nil
@@ -139,6 +142,7 @@ final class CommandRunnerService {
 
 	func beginWorkflow(title: String, directory: URL, stop: @escaping () -> Void) -> UUID {
 		cancel()
+		copyPreviewOutput = nil
 		currentProcess = nil
 		let owner = UUID()
 		drawerOwner = owner
@@ -180,9 +184,19 @@ final class CommandRunnerService {
 		}
 	}
 
+	func copyOutput() {
+		if let copyPreviewOutput {
+			copyPreviewOutput()
+		} else {
+			NSPasteboard.general.clearContents()
+			NSPasteboard.general.setString(outputText, forType: .string)
+		}
+	}
+
 	func closeDrawer() {
 		cancel()
 		drawerOwner = nil
+		copyPreviewOutput = nil
 		stopWorkflow = nil
 		currentProcess = nil
 		isDrawerVisible = false

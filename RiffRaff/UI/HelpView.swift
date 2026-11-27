@@ -15,6 +15,7 @@ struct HelpView: View {
 		case shell = "Shell Commands (!)"
 		case internalCommands = "Internal Commands (@)"
 		case keywordsAndWorkflows = "Keywords & Workflows"
+		case textAndFiles = "Text & File Tools"
 
 		var id: String { rawValue }
 
@@ -27,6 +28,7 @@ struct HelpView: View {
 			case .shell: return "terminal.fill"
 			case .internalCommands: return "at"
 			case .keywordsAndWorkflows: return "flowchart"
+			case .textAndFiles: return "wrench.and.screwdriver"
 			}
 		}
 	}
@@ -158,6 +160,21 @@ struct HelpView: View {
 				bullet("Use {path}, {dir}, {name}, {query}, and {prev} (most recent in-app shell output). Preview Workflow in the sidebar shows resolved steps and marks pending output.")
 				bullet("Shell steps may specify a working directory and in-app timeout. Terminal steps advance on hand-off acceptance.")
 				bullet("A failure stops the workflow unless the step enables Continue after failure. The final status still reports the failure.")
+			}
+		case .textAndFiles:
+			topicHeader("Text & File Tools", subtitle: "Press Return to convert and copy the result.")
+			helpCard("Text") {
+				shortcutRow("@uuid", "Generate and copy a UUID, then replace the command with it")
+				shortcutRow("@urlencode [decode] [text]", "Encode or decode a URL component. Spaces encode as %20.")
+				shortcutRow("@json [format|compact] [JSON]", "Indent JSON or remove extra whitespace")
+				shortcutRow("@timestamp [value]", "Convert UNIX seconds to an ISO 8601 UTC time, or convert an ISO 8601 date and time or YYYY-MM-DD date to UNIX seconds")
+				bullet("With no typed input, URL, JSON, and timestamp tools use clipboard text.")
+			}
+			helpCard("Files") {
+				shortcutRow("⌘⇧E", "Open File Tools for the selected file. Escape returns to the original search.")
+				shortcutRow("@hash [sha256|sha512] <file>", "Copy a file hash. SHA-256 is the default.")
+				shortcutRow("@base64 [encode|decode] <file>", "Encode a file to Base64 text or decode a Base64 file to text or binary data")
+				bullet("Relative file paths use the shell working directory. Conversion results are skipped by clipboard history.")
 			}
 		}
 	}

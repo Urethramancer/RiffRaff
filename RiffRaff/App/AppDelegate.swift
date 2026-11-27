@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Application delegate owning core launcher services, status bar menu, hotkey, and windows.
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -55,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		},
 		onSearchInternal: { [weak self] command in
 			self?.queryRouter.query = "@\(command)"
+		},
+		onConversion: { [weak self] request in
+			self?.performConversion(request)
 		}
 	)
 
@@ -64,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private let settingsSelection = SettingsSelection()
 	private var settingsWindowController: NSWindowController?
 	private var helpWindowController: NSWindowController?
+	private var conversionID: UUID?
+	private var conversionTask: Task<ConversionTools.Output, Error>?
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
@@ -110,6 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 				self?.processTracker.frontmostAtLauncherOpen = NSWorkspace.shared.frontmostApplication.flatMap(AppInstance.init)
 			},
 			onHide: { [weak self] in
+				self?.conversionTask?.cancel()
+				self?.conversionID = nil
 				self?.feedback.show(nil)
 				self?.queryRouter.clear()
 				self?.directorySummary.clear()
@@ -247,6 +255,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		spotlightService.refreshApplicationMetadata(onRefresh: finished)
 		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories, onRefresh: finished)
 		spotlightService.scanSteamGamesAsync(enabled: configStore.config.includeSteamGames, onRefresh: finished)
+	}
+
+	private func performConversion(_ request: ConversionRequest) {
+		let query = queryRouter.query
+		let owner = UUID()
+		let drawer = commandRunner.drawerOwner
+		let progress = "Converting…"
+		let clipboardText = request.source == .clipboard ? NSPasteboard.general.string(forType: .string) : nil
+		conversionTask?.cancel()
+		conversionID = owner
+		feedback.show(progress)
+		let task = Task.detached(priority: .userInitiated) {
+			try ConversionTools.run(request, clipboardText: clipboardText)
+		}
+		conversionTask = task
+		Task { [weak self] in
+			let result = await task.result
+			guard let self, self.conversionID == owner else { return }
+			self.conversionTask = nil
+			self.conversionID = nil
+			guard self.queryRouter.query == query, self.feedback.message == progress else { return }
+			switch result {
+			case .success(let output):
+				guard self.copyConversion(output) else { return }
+				if request.operation == .uuid, case .text(let uuid) = output {
+					self.queryRouter.query = uuid
+				} else if case .text(let text) = output,
+						  !self.commandRunner.isRunning, self.commandRunner.drawerOwner == drawer {
+					let prefix = text.prefix(20_000)
+					let preview = prefix.endIndex == text.endIndex ? text : prefix + "\n…"
+					self.commandRunner.showPreview(title: request.operation.title, workingDirectory: nil, output: String(preview)) {
+						[weak self] in _ = self?.copyConversion(output)
+					}
+				}
+			case .failure(let error):
+				self.feedback.show(error.localizedDescription)
+			}
+		}
+	}
+
+	@discardableResult
+	private func copyConversion(_ output: ConversionTools.Output) -> Bool {
+		let item = NSPasteboardItem()
+		// Clipboard history skips transient results, including JSON and decoded text.
+		item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+		let successMessage: String
+		switch output {
+		case .text(let text):
+			item.setString(text, forType: .string)
+			successMessage = "Copied to the clipboard."
+		case .bytes(let data):
+			item.setData(data, forType: NSPasteboard.PasteboardType(UTType.data.identifier))
+			successMessage = "Copied \(data.count.formatted()) bytes to the clipboard."
+		}
+		NSPasteboard.general.clearContents()
+		let copied = NSPasteboard.general.writeObjects([item])
+		feedback.show(copied ? successMessage : "Riff-Raff couldn’t copy the result.")
+		return copied
 	}
 
 	private func setupStatusItem() {

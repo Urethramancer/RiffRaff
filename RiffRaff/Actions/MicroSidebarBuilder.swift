@@ -16,6 +16,7 @@ struct MicroSidebarBuilder {
 	private let onReloadConfig: () -> Void
 	private let onReindex: () -> Void
 	private let onSearchInternal: (String) -> Void
+	private let onConversion: (ConversionRequest) -> Void
 
 	init(
 		configStore: ConfigStore,
@@ -30,7 +31,8 @@ struct MicroSidebarBuilder {
 		onOpenHelp: @escaping () -> Void = {},
 		onReloadConfig: @escaping () -> Void = {},
 		onReindex: @escaping () -> Void = {},
-		onSearchInternal: @escaping (String) -> Void = { _ in }
+		onSearchInternal: @escaping (String) -> Void = { _ in },
+		onConversion: @escaping (ConversionRequest) -> Void = { _ in }
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
@@ -45,6 +47,7 @@ struct MicroSidebarBuilder {
 		self.onReloadConfig = onReloadConfig
 		self.onReindex = onReindex
 		self.onSearchInternal = onSearchInternal
+		self.onConversion = onConversion
 	}
 
 	func buildActions(
@@ -485,7 +488,7 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion:
 				rawActions.append(MicroSidebarAction(id: item.id, title: item.title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
 					executePrimary(item: item, dismissPanel: dismissPanel)
@@ -658,6 +661,8 @@ struct MicroSidebarBuilder {
 				onReindex()
 			case .searchInternal(let command):
 				onSearchInternal(command)
+			case .conversion(let request):
+				onConversion(request)
 			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:

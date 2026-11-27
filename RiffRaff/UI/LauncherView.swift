@@ -20,7 +20,7 @@ struct LauncherView: View {
 	@State private var sidebarActions: [MicroSidebarAction] = []
 	@State private var lastQuery: String = ""
 	@State private var shellOrigin: (query: String, itemID: String?)?
-	@State private var workflowOrigin: (query: String, itemID: String)?
+	@State private var contextOrigin: (query: String, itemID: String)?
 	@State private var restoredSelectionID: String?
 	@State private var runningAppState: SelectedAppState?
 
@@ -107,7 +107,7 @@ struct LauncherView: View {
 		.onReceive(NotificationCenter.default.publisher(for: .riffRaffDidShowLauncher)) { _ in
 			if queryRouter.query.isEmpty {
 				clearShellContext()
-				workflowOrigin = nil
+				contextOrigin = nil
 				restoredSelectionID = nil
 			}
 		}
@@ -184,9 +184,9 @@ struct LauncherView: View {
 					if !value.trimmingCharacters(in: .whitespaces).hasPrefix("!") {
 						clearShellContext()
 					}
-					if !QueryRouter.isWorkflowSearch(value) { workflowOrigin = nil }
 					restoredSelectionID = nil
 					queryRouter.query = value
+					if !queryRouter.hasContextTarget { contextOrigin = nil }
 				}),
 				placeholder: "Launch apps, files, !shell, @help, or ~/ path…",
 				scale: fieldScale,
@@ -478,8 +478,8 @@ struct LauncherView: View {
 					feedback.show(nil)
 					restoredSelectionID = origin.itemID
 					queryRouter.query = origin.query
-				} else if QueryRouter.isWorkflowSearch(queryRouter.query), let origin = workflowOrigin {
-					workflowOrigin = nil
+				} else if queryRouter.hasContextTarget, let origin = contextOrigin {
+					contextOrigin = nil
 					restoredSelectionID = origin.itemID
 					queryRouter.query = origin.query
 				} else if isSidebarFocused {
@@ -498,9 +498,17 @@ struct LauncherView: View {
 			onBrowseWorkflows: {
 				guard let item = selectedItem, item.kind == .file || item.kind == .directory, let url = item.url else { return false }
 				feedback.show(nil)
-				workflowOrigin = (queryRouter.query, item.id)
+				contextOrigin = (queryRouter.query, item.id)
 				restoredSelectionID = nil
 				queryRouter.searchWorkflows(for: url)
+				return true
+			},
+			onBrowseFileTools: {
+				guard let item = selectedItem, item.kind == .file, let url = item.url else { return false }
+				feedback.show(nil)
+				contextOrigin = (queryRouter.query, item.id)
+				restoredSelectionID = nil
+				queryRouter.searchFileTools(for: url)
 				return true
 			},
 			onCommandDigit: { digit in

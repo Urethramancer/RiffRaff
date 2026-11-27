@@ -13,6 +13,7 @@ struct SearchFieldKeyHandlers {
 	var onBang: () -> Bool
 	var onFinderFolder: () -> Void
 	var onBrowseWorkflows: () -> Bool
+	var onBrowseFileTools: () -> Bool
 	var onCommandDigit: (Int) -> Bool
 	var onCommandUp: () -> Bool
 	var onCommandKey: (String) -> Bool
@@ -35,6 +36,8 @@ final class KeyInterceptingNSTextField: NSTextField {
 				return true
 			case "w":
 				if keyHandlers.onBrowseWorkflows() { return true }
+			case "e":
+				if keyHandlers.onBrowseFileTools() { return true }
 			default:
 				break
 			}

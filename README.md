@@ -65,3 +65,18 @@ Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` reque
 Run a keyword workflow with Return or find it with `@workflow [filter]`. For a file or folder, use the sidebar or press `⌘⇧W` to search workflows for the selected result. Escape restores the original search and selection. Use **Preview Workflow** in the sidebar to inspect the ordered steps, resolved values and shell directories, and failure policies. Values that depend on earlier shell output are marked as pending.
 
 Shell steps support an optional `workingDirectory` relative to the workflow’s base directory, with support for `~`, and a positive `timeoutSeconds` for in-app execution. Steps stop the workflow on failure by default. Enable `continueOnError` to run subsequent steps and retain the failed final status. Terminal steps advance when macOS accepts the hand-off.
+
+### Text and file tools
+
+Press Return to convert and copy a result. Select a file in search results or the path browser and press `⌘⇧E` to find its hash and Base64 actions. Close the output drawer and press Escape to return to that file. Relative paths in typed commands use the configured shell working directory.
+
+| Command | Action |
+| --- | --- |
+| `@uuid` | Generate and copy a UUID, then replace the command with it. |
+| `@hash [sha256\|sha512] <file>` | Copy a file hash. SHA-256 is the default. |
+| `@base64 [encode\|decode] <file>` | Encode a file to Base64 text or decode it to UTF-8 text or raw clipboard data. |
+| `@urlencode [decode] [text]` | Percent-encode a URL component or decode its percent escapes. |
+| `@json [format\|compact] [JSON]` | Indent JSON or remove whitespace outside strings. |
+| `@timestamp [value]` | Convert UNIX seconds to ISO 8601 UTC time, or convert an ISO 8601 timestamp or `YYYY-MM-DD` UTC date to UNIX seconds. |
+
+Omit the input to use clipboard text with URL, JSON, or timestamp conversions. Conversion results are skipped by Riff-Raff’s clipboard history.

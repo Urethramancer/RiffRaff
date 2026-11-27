@@ -8,7 +8,9 @@ import Observation
 final class QueryRouter {
 	var query: String = "" {
 		didSet {
-			if !Self.isWorkflowSearch(query) { workflowTargetURL = nil }
+			if let contextTarget, Self.command(in: query) != contextTarget.command {
+				self.contextTarget = nil
+			}
 			scheduleUpdate()
 		}
 	}
@@ -32,7 +34,8 @@ final class QueryRouter {
 	private let processTracker: LaunchedProcessTracker?
 	private let shellCommands = ShellCommandService()
 	private(set) var shellDirectory: URL?
-	private var workflowTargetURL: URL?
+	private var contextTarget: (command: String, url: URL)?
+	var hasContextTarget: Bool { contextTarget != nil }
 	private var spotlightDebounceTask: Task<Void, Never>?
 
 	init(
@@ -51,14 +54,20 @@ final class QueryRouter {
 		self.processTracker = processTracker
 	}
 
-	static func isWorkflowSearch(_ query: String) -> Bool {
+	private static func command(in query: String) -> String? {
 		let trimmed = query.drop(while: \.isWhitespace)
-		return trimmed.first == "@" && internalParts(String(trimmed.dropFirst())).name == "workflow"
+		guard trimmed.first == "@" else { return nil }
+		return internalParts(String(trimmed.dropFirst())).name
 	}
 
 	func searchWorkflows(for url: URL) {
-		workflowTargetURL = url
+		contextTarget = ("workflow", url)
 		query = "@workflow "
+	}
+
+	func searchFileTools(for url: URL) {
+		contextTarget = ("file", url)
+		query = "@file "
 	}
 
 	func setShellDirectory(_ directory: URL?) {
@@ -370,7 +379,7 @@ final class QueryRouter {
 
 	private func matchingWorkflowItems(query: String, workflows: [WorkflowRule], browsing: Bool = false) -> [LauncherItem] {
 		let now = Date()
-		let targetURL = browsing ? workflowTargetURL : nil
+		let targetURL = browsing && contextTarget?.command == "workflow" ? contextTarget?.url : nil
 		var isDirectory: ObjCBool = false
 		let targetExists = targetURL.map { FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDirectory) } ?? false
 		let icon = NSImage(systemSymbolName: "flowchart", accessibilityDescription: nil) ?? NSImage()
@@ -532,6 +541,12 @@ final class QueryRouter {
 	private func refreshInternalCommands(_ query: String) {
 		let (name, argument) = Self.internalParts(query)
 		let updated: [LauncherItem]
+		if let toolItems = ConversionToolQuery.items(command: name, argument: argument,
+			directory: configStore.config.resolvedShellWorkingDirectory(),
+			selectedFile: contextTarget?.command == "file" ? contextTarget?.url : nil) {
+			if results != toolItems { results = toolItems }
+			return
+		}
 		switch name {
 		case "uptime":
 			updated = [uptimeItem()]
@@ -545,7 +560,7 @@ final class QueryRouter {
 			let items = matchingWorkflowItems(query: argument, workflows: configStore.config.workflows, browsing: true)
 			updated = items.isEmpty ? [
 				infoItem(id: "workflow:empty", title: "No matching workflows",
-					subtitle: workflowTargetURL.map { "Target: \($0.path)" } ?? "Select a file or folder and press ⌘⇧W to find its workflows.",
+					subtitle: (contextTarget?.url).map { "Target: \($0.path)" } ?? "Select a file or folder and press ⌘⇧W to find its workflows.",
 					symbol: "flowchart")
 			] : Array(items.sorted(by: LauncherItem.ranksBefore).prefix(max(0, configStore.config.maxResults)))
 		case "procs":
@@ -627,7 +642,10 @@ final class QueryRouter {
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
-		]
+		] + ConversionToolQuery.commands.map { command in
+			("internal:\(command.name)", command.name, .searchInternal(command.name),
+			 "@\(command.name) — \(command.title)", command.hint, command.symbol)
+		}
 
 		let scored: [LauncherItem] = catalog.compactMap { entry in
 			let score: Double

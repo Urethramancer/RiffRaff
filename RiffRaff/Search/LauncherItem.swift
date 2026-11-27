@@ -19,6 +19,7 @@ enum UtilityAction: Equatable {
 	case reindex
 	case searchInternal(String)
 	case informational
+	case conversion(ConversionRequest)
 	case showProcesses
 	case invalidPreferences
 	case hideOthers
