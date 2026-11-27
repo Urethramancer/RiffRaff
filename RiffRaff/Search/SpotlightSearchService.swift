@@ -145,9 +145,16 @@ final class SpotlightSearchService {
 		excludedPatterns: [String] = [],
 		includeExcluded: Bool = false
 	) -> [LauncherItem] {
-		var matches: [LauncherItem] = []
+		Self.rankApplications(applications, steamGames: steamGames, query: query, usageTracker: usageTracker,
+			limit: limit, excludedPatterns: excludedPatterns, includeExcluded: includeExcluded)
+	}
+
+	static func rankApplications(
+		_ applications: [AppEntry], steamGames: [SteamGame], query: String, usageTracker: UsageTracker,
+		limit: Int, excludedPatterns: [String] = [], includeExcluded: Bool = false
+	) -> [LauncherItem] {
 		guard limit > 0 else { return [] }
-		matches.reserveCapacity(limit)
+		var applicationsByPath: [String: LauncherItem] = [:]
 		let now = Date()
 
 		for app in applications {
@@ -169,58 +176,52 @@ final class SpotlightSearchService {
 			let matchLabel = aliasMatch.map { "Alias: \($0)  •  " } ?? (FuzzyMatcher.isAcronym(baseScore) ? "Acronym  •  " : "")
 			let penalty = excluded ? -90.0 : 0.0
 			let totalScore = baseScore + 18.0 + usageTracker.scoreBonus(for: app.url.path, now: now) + penalty
-			matches.append(
-				LauncherItem(
-					id: "app:\(app.url.path)",
-					kind: .application,
-					title: app.name,
-					subtitle: matchLabel + app.url.path,
-					url: app.url,
-					uti: UTType.applicationBundle.identifier,
-					score: totalScore,
-					icon: app.icon,
-					isExcluded: excluded,
-					matchClass: FuzzyMatcher.matchClass(for: baseScore)
-				)
+			applicationsByPath[app.url.standardizedFileURL.path] = LauncherItem(
+				id: "app:\(app.url.path)",
+				kind: .application,
+				title: app.name,
+				subtitle: matchLabel + app.url.path,
+				url: app.url,
+				uti: UTType.applicationBundle.identifier,
+				score: totalScore,
+				icon: app.icon,
+				isExcluded: excluded,
+				matchClass: FuzzyMatcher.matchClass(for: baseScore)
 			)
 		}
 
+		var gameMatches: [LauncherItem] = []
 		for game in steamGames {
 			let excluded = PathExclusionMatcher.matches(path: game.installDirURL.path, patterns: excludedPatterns)
-			if excluded && !includeExcluded {
-				continue
+			guard includeExcluded || !excluded, let url = game.launchURL else { continue }
+			let bundleMatch = game.appBundleURL.flatMap { applicationsByPath[$0.standardizedFileURL.path] }
+			let titleScore = FuzzyMatcher.score(query: query, candidate: game.name)
+			guard bundleMatch != nil || titleScore != nil else { continue }
+
+			let score = titleScore.map { $0 + 12 + usageTracker.scoreBonus(for: url.absoluteString, now: now) + (excluded ? -90 : 0) }
+			let matchClass = titleScore.map(FuzzyMatcher.matchClass(for:)) ?? 0
+			let useBundleMatch = bundleMatch.map {
+				$0.matchClass > matchClass || ($0.matchClass == matchClass && $0.score > (score ?? 0))
+			} ?? false
+			if let bundle = game.appBundleURL {
+				applicationsByPath.removeValue(forKey: bundle.standardizedFileURL.path)
 			}
-			guard let baseScore = FuzzyMatcher.score(query: query, candidate: game.name) else { continue }
-			let icon: NSImage
-			if let appURL = game.appBundleURL {
-				icon = NSWorkspace.shared.icon(forFile: appURL.path)
-			} else {
-				icon = NSImage(systemSymbolName: "gamecontroller.fill", accessibilityDescription: nil) ?? NSImage()
-			}
-			icon.size = NSSize(width: 32, height: 32)
-			let launchKey = game.launchURL?.absoluteString ?? "steam:\(game.appID)"
-			let totalScore = baseScore + 12.0 + usageTracker.scoreBonus(for: launchKey, now: now) + (excluded ? -90.0 : 0.0)
-			matches.append(
-				LauncherItem(
-					id: "steam:\(game.appID)",
-					kind: .steamGame(appID: game.appID),
-					title: game.name,
-					subtitle: "Steam Game  •  \(game.installDirURL.lastPathComponent)",
-					url: game.launchURL,
-					uti: nil,
-					score: totalScore,
-					icon: icon,
-					isExcluded: excluded,
-					matchClass: FuzzyMatcher.matchClass(for: baseScore)
-				)
-			)
+			gameMatches.append(makeSteamItem(game, url: url, score: useBundleMatch ? bundleMatch?.score ?? 0 : score ?? 0,
+				matchClass: useBundleMatch ? bundleMatch?.matchClass ?? matchClass : matchClass, excluded: excluded))
 		}
 
-		matches.sort(by: LauncherItem.ranksBefore)
-		if matches.count > limit {
-			return Array(matches.prefix(max(0, limit)))
-		}
-		return matches
+		return Array((Array(applicationsByPath.values) + gameMatches).sorted(by: LauncherItem.ranksBefore).prefix(limit))
+	}
+
+	static func makeSteamItem(
+		_ game: SteamGame, url: URL, score: Double = 0, matchClass: Int = 1, excluded: Bool = false
+	) -> LauncherItem {
+		let icon = game.appBundleURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
+			?? NSImage(systemSymbolName: "gamecontroller.fill", accessibilityDescription: nil) ?? NSImage()
+		icon.size = NSSize(width: 32, height: 32)
+		return LauncherItem(id: "steam:\(game.appID)", kind: .steamGame(appID: game.appID), title: game.name,
+			subtitle: "Steam Game  •  \(game.installDirURL.lastPathComponent)", url: url, uti: nil,
+			score: score, icon: icon, isExcluded: excluded, matchClass: matchClass)
 	}
 
 	/// Performs an asynchronous Spotlight search for non-application files and directories.
@@ -310,7 +311,10 @@ final class SpotlightSearchService {
 
 		appObservers = [observer]
 		activeAppQuery = mdQuery
-		mdQuery.start()
+		if !mdQuery.start() {
+			stopAppQuery()
+			onRefresh?()
+		}
 	}
 
 	private func mergeApplications(from mdQuery: NSMetadataQuery) {

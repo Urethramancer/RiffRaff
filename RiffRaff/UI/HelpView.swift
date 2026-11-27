@@ -86,7 +86,7 @@ struct HelpView: View {
 			}
 			helpCard("Files, Steam & Path Exclusions") {
 				bullet("Queries of 2 or more characters also query Spotlight for matching files and folders.")
-				bullet("Installed Steam games are discovered automatically and launch via steam://rungameid/….")
+				bullet("Steam games launch through Steam. A game and its indexed app bundle share one result, and the bundle’s aliases can still find it.")
 				bullet("Noisy build folders (DerivedData, Build/Products, .xcodeproj) are hidden by default. Press ⌘. inside the launcher to toggle visibility.")
 			}
 
@@ -134,6 +134,11 @@ struct HelpView: View {
 			helpCard("Available Commands") {
 				shortcutRow("@help", "Open this Riff-Raff Help window")
 				shortcutRow("@reload", "Reload config and refresh services")
+				shortcutRow("@reindex", "Refresh Spotlight app discovery, configured app folders, and the Steam library")
+				shortcutRow("@recent [filter]", "Reopen recent apps, files, folders or Steam games, newest first")
+				shortcutRow("@workflow [filter]", "Find keyword workflows by name or keyword. Press Return to run or choose Preview Workflow in the sidebar.")
+				shortcutRow("@sleep", "Put the Mac to sleep")
+				shortcutRow("@uptime", "Show the Mac’s startup time and time since startup")
 				shortcutRow("@prefs [tab]", "Open General, Search, Keywords, Commands, Workflows, or Shell")
 				shortcutRow("@procs [filter]", "Find running apps and tracked shell jobs by name or PID")
 				shortcutRow("@hide-others", "Hide visible regular apps and keep the previously frontmost app")
@@ -149,6 +154,7 @@ struct HelpView: View {
 			}
 			helpCard("Multi-Step Workflows") {
 				bullet("Chain Shell Command, Open URL, Launch App, Copy to Clipboard, and Reveal in Finder steps in Settings → Workflows.")
+				shortcutRow("⌘⇧W", "Find workflows for the selected file or folder. Type to filter the list, or press Escape to return to the original search.")
 				bullet("Use {path}, {dir}, {name}, {query}, and {prev} (most recent in-app shell output). Preview Workflow in the sidebar shows resolved steps and marks pending output.")
 				bullet("Shell steps may specify a working directory and in-app timeout. Terminal steps advance on hand-off acceptance.")
 				bullet("A failure stops the workflow unless the step enables Continue after failure. The final status still reports the failure.")

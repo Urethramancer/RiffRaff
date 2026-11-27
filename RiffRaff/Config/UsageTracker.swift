@@ -48,6 +48,15 @@ final class UsageTracker {
 		})
 	}
 
+	func recentLaunchKeys() -> [String] {
+		records.filter { key, record in
+			record.count > 0 && (key.hasPrefix("/") || key.hasPrefix("steam://rungameid/"))
+		}.sorted { lhs, rhs in
+			if lhs.value.lastUsed != rhs.value.lastUsed { return lhs.value.lastUsed > rhs.value.lastUsed }
+			return lhs.key < rhs.key
+		}.map(\.key)
+	}
+
 	private func load() {
 		guard FileManager.default.fileExists(atPath: historyFileURL.path) else { return }
 		do {

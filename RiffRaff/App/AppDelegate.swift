@@ -49,6 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		},
 		onReloadConfig: { [weak self] in
 			self?.reloadConfigFile(nil)
+		},
+		onReindex: { [weak self] in
+			self?.reindexApplications()
+		},
+		onSearchInternal: { [weak self] command in
+			self?.queryRouter.query = "@\(command)"
 		}
 	)
 
@@ -213,19 +219,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 	private func refreshServices() {
 		configStore.refreshInstalledBrowsers()
-		spotlightService.refreshApplicationMetadata { [weak self] in self?.queryRouter.refresh() }
-		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories) { [weak self] in
-			self?.queryRouter.refresh()
-		}
-		spotlightService.scanSteamGamesAsync(enabled: configStore.config.includeSteamGames) { [weak self] in
-			self?.queryRouter.refresh()
-		}
+		refreshSearchIndexes()
 		clipboardHistory.configure(
 			enabled: configStore.config.clipboardHistoryEnabled,
 			limit: configStore.config.clipboardHistoryLimit
 		)
 		queryRouter.refreshShellIndex()
 		queryRouter.refresh()
+	}
+
+	private func reindexApplications() {
+		let progress = "Refreshing application and Steam indexes…"
+		feedback.show(progress)
+		refreshSearchIndexes { [weak self] in
+			guard let self, self.feedback.message == progress else { return }
+			self.feedback.show("Application and Steam indexes refreshed.")
+		}
+	}
+
+	private func refreshSearchIndexes(onComplete: (() -> Void)? = nil) {
+		var pending = 3
+		let finished = { [weak self] in
+			pending -= 1
+			self?.queryRouter.refresh()
+			if pending == 0 { onComplete?() }
+		}
+		spotlightService.refreshApplicationMetadata(onRefresh: finished)
+		spotlightService.scanApplicationDirectoriesAsync(configStore.config.applicationDirectories, onRefresh: finished)
+		spotlightService.scanSteamGamesAsync(enabled: configStore.config.includeSteamGames, onRefresh: finished)
 	}
 
 	private func setupStatusItem() {

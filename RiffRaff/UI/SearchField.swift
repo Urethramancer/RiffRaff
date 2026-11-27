@@ -12,6 +12,7 @@ struct SearchFieldKeyHandlers {
 	var onCancel: () -> Void
 	var onBang: () -> Bool
 	var onFinderFolder: () -> Void
+	var onBrowseWorkflows: () -> Bool
 	var onCommandDigit: (Int) -> Bool
 	var onCommandUp: () -> Bool
 	var onCommandKey: (String) -> Bool
@@ -27,10 +28,16 @@ final class KeyInterceptingNSTextField: NSTextField {
 		}
 
 		let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
-		if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "f",
-		   let keyHandlers {
-			keyHandlers.onFinderFolder()
-			return true
+		if flags == [.command, .shift], let keyHandlers {
+			switch event.charactersIgnoringModifiers?.lowercased() {
+			case "f":
+				keyHandlers.onFinderFolder()
+				return true
+			case "w":
+				if keyHandlers.onBrowseWorkflows() { return true }
+			default:
+				break
+			}
 		}
 		if flags == .command, let chars = event.charactersIgnoringModifiers {
 			if let digit = Int(chars), (1...9).contains(digit) {

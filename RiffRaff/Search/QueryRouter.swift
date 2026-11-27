@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import Observation
 
@@ -7,6 +8,7 @@ import Observation
 final class QueryRouter {
 	var query: String = "" {
 		didSet {
+			if !Self.isWorkflowSearch(query) { workflowTargetURL = nil }
 			scheduleUpdate()
 		}
 	}
@@ -30,6 +32,7 @@ final class QueryRouter {
 	private let processTracker: LaunchedProcessTracker?
 	private let shellCommands = ShellCommandService()
 	private(set) var shellDirectory: URL?
+	private var workflowTargetURL: URL?
 	private var spotlightDebounceTask: Task<Void, Never>?
 
 	init(
@@ -46,6 +49,16 @@ final class QueryRouter {
 		self.pathBrowser = pathBrowser
 		self.clipboardHistory = clipboardHistory
 		self.processTracker = processTracker
+	}
+
+	static func isWorkflowSearch(_ query: String) -> Bool {
+		let trimmed = query.drop(while: \.isWhitespace)
+		return trimmed.first == "@" && internalParts(String(trimmed.dropFirst())).name == "workflow"
+	}
+
+	func searchWorkflows(for url: URL) {
+		workflowTargetURL = url
+		query = "@workflow "
 	}
 
 	func setShellDirectory(_ directory: URL?) {
@@ -355,18 +368,26 @@ final class QueryRouter {
 		return Array(scored.sorted { $0.score > $1.score }.prefix(limit))
 	}
 
-	private func matchingWorkflowItems(query: String, workflows: [WorkflowRule]) -> [LauncherItem] {
+	private func matchingWorkflowItems(query: String, workflows: [WorkflowRule], browsing: Bool = false) -> [LauncherItem] {
 		let now = Date()
+		let targetURL = browsing ? workflowTargetURL : nil
+		var isDirectory: ObjCBool = false
+		let targetExists = targetURL.map { FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDirectory) } ?? false
 		let icon = NSImage(systemSymbolName: "flowchart", accessibilityDescription: nil) ?? NSImage()
 		icon.size = NSSize(width: 32, height: 32)
 
 		return workflows.compactMap { rule in
-			guard rule.triggerKind == .keyword else { return nil }
+			if let targetURL {
+				guard targetExists,
+					  isDirectory.boolValue ? rule.matchesDirectory(at: targetURL) : rule.matchesFile(at: targetURL) else { return nil }
+			} else {
+				guard rule.triggerKind == .keyword else { return nil }
+			}
 			let kw = rule.keyword.trimmingCharacters(in: .whitespacesAndNewlines)
 			var arg = ""
 			var score: Double?
 
-			if !kw.isEmpty {
+			if rule.triggerKind == .keyword && !kw.isEmpty {
 				if query.caseInsensitiveCompare(kw) == .orderedSame {
 					score = 1150.0
 				} else if query.lowercased().hasPrefix(kw.lowercased() + " ") {
@@ -376,18 +397,22 @@ final class QueryRouter {
 			}
 
 			if score == nil {
-				score = FuzzyMatcher.score(query: query, candidate: rule.name)
+				score = browsing && query.isEmpty ? 0 : FuzzyMatcher.score(query: query, candidate: rule.name)
+				if browsing, let keywordScore = FuzzyMatcher.score(query: query, candidate: kw) {
+					score = max(score ?? 0, keywordScore)
+				}
 			}
 			guard let finalScore = score else { return nil }
 
 			let stepSummary = "\(rule.steps.count) step\(rule.steps.count == 1 ? "" : "s")"
-			let subtitle = arg.isEmpty ? "Workflow (\(stepSummary))" : "\(stepSummary)  •  Arg: \(arg)"
+			let subtitle = targetURL.map { "\(stepSummary)  •  \($0.path)" }
+				?? (arg.isEmpty ? "Workflow (\(stepSummary))" : "\(stepSummary)  •  Arg: \(arg)")
 			return LauncherItem(
 				id: "wf:\(rule.id.uuidString):\(arg)",
 				kind: .workflowAction(rule: rule, argument: arg),
 				title: arg.isEmpty ? rule.name : "\(rule.name): \(arg)",
 				subtitle: subtitle,
-				url: nil,
+				url: targetURL,
 				uti: nil,
 				score: finalScore + usageTracker.scoreBonus(for: "workflow:\(rule.id)", now: now),
 				icon: icon,
@@ -508,6 +533,21 @@ final class QueryRouter {
 		let (name, argument) = Self.internalParts(query)
 		let updated: [LauncherItem]
 		switch name {
+		case "uptime":
+			updated = [uptimeItem()]
+		case "recent":
+			let config = configStore.config
+			let items = RecentLaunches.items(keys: usageTracker.recentLaunchKeys(), apps: spotlightService.applications,
+				steamGames: spotlightService.steamGames, filter: argument, limit: config.maxResults,
+				excludedPatterns: config.excludedPathPatterns, includeExcluded: showExcludedItems)
+			updated = items.isEmpty ? [infoItem(id: "recent:empty", title: "No recent launches", subtitle: "Reopen apps, files, folders or Steam games after launching them here.", symbol: "clock.arrow.circlepath")] : items
+		case "workflow":
+			let items = matchingWorkflowItems(query: argument, workflows: configStore.config.workflows, browsing: true)
+			updated = items.isEmpty ? [
+				infoItem(id: "workflow:empty", title: "No matching workflows",
+					subtitle: workflowTargetURL.map { "Target: \($0.path)" } ?? "Select a file or folder and press ⌘⇧W to find its workflows.",
+					symbol: "flowchart")
+			] : Array(items.sorted(by: LauncherItem.ranksBefore).prefix(max(0, configStore.config.maxResults)))
 		case "procs":
 			let items = processItems(filter: argument)
 			updated = items.isEmpty ? [
@@ -529,6 +569,26 @@ final class QueryRouter {
 			updated = internalCommandItems(for: query)
 		}
 		if results != updated { results = updated }
+	}
+
+	private func uptimeItem(now: Date = Date()) -> LauncherItem {
+		var bootTime = timeval()
+		var size = MemoryLayout<timeval>.size
+		guard sysctlbyname("kern.boottime", &bootTime, &size, nil, 0) == 0, bootTime.tv_sec > 0 else {
+			return infoItem(id: "uptime", title: "System uptime unavailable", subtitle: "macOS did not return a startup time.", symbol: "clock")
+		}
+		let started = Date(timeIntervalSince1970: Double(bootTime.tv_sec) + Double(bootTime.tv_usec) / 1_000_000)
+		let format = DateComponentsFormatter()
+		format.allowedUnits = [.day, .hour, .minute]
+		format.unitsStyle = .full
+		let elapsed = format.string(from: max(0, now.timeIntervalSince(started))) ?? "0 minutes"
+		return infoItem(id: "uptime", title: "Up for \(elapsed)",
+			subtitle: "Started \(started.formatted(date: .abbreviated, time: .shortened))", symbol: "clock")
+	}
+
+	private func infoItem(id: String, title: String, subtitle: String, symbol: String) -> LauncherItem {
+		LauncherItem(id: id, kind: .utility(.informational), title: title, subtitle: subtitle,
+			url: nil, uti: nil, score: 0, icon: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
 	}
 
 	private func processItems(filter: String) -> [LauncherItem] {
@@ -557,6 +617,11 @@ final class QueryRouter {
 		let catalog: [(id: String, keyword: String, action: UtilityAction, title: String, subtitle: String, symbol: String)] = [
 			("internal:help", "help", .openHelp, "@help — Riff-Raff Help", "Open the user guide and keyboard shortcuts window", "questionmark.circle"),
 			("internal:reload", "reload", .reloadConfig, "@reload — Reload Config", "Apply config.json and refresh services", "arrow.clockwise"),
+			("internal:sleep", "sleep", .sleepMac, "@sleep — Sleep Mac", "Put this Mac to sleep", "moon.fill"),
+			("internal:uptime", "uptime", .searchInternal("uptime"), "@uptime — System Uptime", "Show the time since the Mac started", "clock"),
+			("internal:reindex", "reindex", .reindex, "@reindex — Refresh App Discovery", "Refresh application and Steam indexes", "arrow.trianglehead.clockwise"),
+			("internal:recent", "recent", .searchInternal("recent"), "@recent — Recent Launches", "Reopen recently used apps, files, folders or Steam games", "clock.arrow.circlepath"),
+			("internal:workflow", "workflow", .searchInternal("workflow"), "@workflow — Find Workflows", "Search and run workflows or preview their steps", "flowchart"),
 			("internal:prefs", "prefs", .openSettings(.general), "@prefs — Settings", "Open General or type a tab name", "gearshape"),
 			("internal:procs", "procs", .showProcesses, "@procs — Processes", "List running apps and shell jobs", "list.bullet"),
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),

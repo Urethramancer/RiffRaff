@@ -14,6 +14,8 @@ struct MicroSidebarBuilder {
 	private let onOpenSettings: (SettingsTab) -> Void
 	private let onOpenHelp: () -> Void
 	private let onReloadConfig: () -> Void
+	private let onReindex: () -> Void
+	private let onSearchInternal: (String) -> Void
 
 	init(
 		configStore: ConfigStore,
@@ -26,7 +28,9 @@ struct MicroSidebarBuilder {
 		feedback: LauncherFeedback = LauncherFeedback(),
 		onOpenSettings: @escaping (SettingsTab) -> Void = { _ in },
 		onOpenHelp: @escaping () -> Void = {},
-		onReloadConfig: @escaping () -> Void = {}
+		onReloadConfig: @escaping () -> Void = {},
+		onReindex: @escaping () -> Void = {},
+		onSearchInternal: @escaping (String) -> Void = { _ in }
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
@@ -39,6 +43,8 @@ struct MicroSidebarBuilder {
 		self.onOpenSettings = onOpenSettings
 		self.onOpenHelp = onOpenHelp
 		self.onReloadConfig = onReloadConfig
+		self.onReindex = onReindex
+		self.onSearchInternal = onSearchInternal
 	}
 
 	func buildActions(
@@ -270,7 +276,7 @@ struct MicroSidebarBuilder {
 			)
 
 		case .workflowAction(let rule, let argument):
-			rawActions += workflowActions(rule, argument: argument)
+			rawActions += workflowActions(rule, targetURL: item.url, argument: argument, isPrimary: true)
 
 		case .runningCommand(let info):
 			rawActions.append(
@@ -479,27 +485,12 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac:
-				rawActions.append(
-					MicroSidebarAction(
-						id: "util:sleep-mac",
-						title: "Sleep Mac",
-						subtitle: "pmset sleepnow",
-						icon: symbolIcon("moon.fill"),
-						shortcutNumber: nil,
-						shortcutHint: "↩",
-						section: .actions
-					) {
-						dismissPanel()
-						runSystemUtility("/usr/bin/pmset", arguments: ["sleepnow"])
-					}
-				)
-			case .hideOthers, .killAll:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll:
 				rawActions.append(MicroSidebarAction(id: item.id, title: item.title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
 					executePrimary(item: item, dismissPanel: dismissPanel)
 				})
-			case .showProcesses, .invalidPreferences:
+			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:
 				rawActions.append(
@@ -626,7 +617,7 @@ struct MicroSidebarBuilder {
 			clipboardHistory?.copyEntry(entry)
 			dismissPanel()
 		case .workflowAction(let rule, let argument):
-			workflowRunner?.run(workflow: rule, targetURL: nil, queryArgument: argument)
+			workflowRunner?.run(workflow: rule, targetURL: item.url, queryArgument: argument)
 		case .runningCommand(let info):
 			processTracker?.terminateCommand(id: info.id)
 		case .shellCommand(let command):
@@ -663,7 +654,11 @@ struct MicroSidebarBuilder {
 				feedback.show(count == 1 ? "Hidden 1 app." : "Hidden \(count) apps.")
 			case .killAll:
 				confirmBulkExit()
-			case .showProcesses, .invalidPreferences:
+			case .reindex:
+				onReindex()
+			case .searchInternal(let command):
+				onSearchInternal(command)
+			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:
 				clipboardHistory?.clearHistory()
@@ -758,11 +753,13 @@ struct MicroSidebarBuilder {
 		}
 	}
 
-	private func workflowActions(_ workflow: WorkflowRule, targetURL: URL? = nil, argument: String = "") -> [MicroSidebarAction] {
+	private func workflowActions(
+		_ workflow: WorkflowRule, targetURL: URL? = nil, argument: String = "", isPrimary: Bool = false
+	) -> [MicroSidebarAction] {
 		[
 			MicroSidebarAction(id: "wf-run:\(workflow.id)", title: "Run \(workflow.name)",
 				subtitle: "\(workflow.steps.count) steps", icon: symbolIcon("flowchart"), shortcutNumber: nil,
-				shortcutHint: targetURL == nil ? "↩" : nil, section: .workflows) {
+				shortcutHint: isPrimary ? "↩" : nil, section: .workflows) {
 				workflowRunner?.run(workflow: workflow, targetURL: targetURL, queryArgument: argument)
 			},
 			MicroSidebarAction(id: "wf-preview:\(workflow.id)", title: "Preview Workflow",

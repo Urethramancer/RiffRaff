@@ -1,0 +1,105 @@
+import AppKit
+import XCTest
+@testable import RiffRaff
+
+@MainActor
+final class LauncherCommandsTests: XCTestCase {
+	func testSteamAndItsIndexedBundleShareOneSearchResult() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let install = temporary.appendingPathComponent("Vampire Survivors", isDirectory: true)
+		let bundle = install.appendingPathComponent("Vampire_Survivors.app", isDirectory: true)
+		let sameTitleURL = temporary.appendingPathComponent("Vampire Survivors.app")
+		let indexedGame = SpotlightSearchService.AppEntry(url: bundle, name: "Vampire_Survivors",
+			aliases: ["VampireSurvivors", "Night Arcade"], icon: NSImage())
+		let sameTitleApp = SpotlightSearchService.AppEntry(url: sameTitleURL, name: "Vampire Survivors", aliases: [], icon: NSImage())
+		let game = SteamGame(appID: "100", name: "Vampire Survivors", installDirURL: install, appBundleURL: bundle)
+		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
+		func search(_ query: String, games: [SteamGame] = []) -> [LauncherItem] {
+			SpotlightSearchService.rankApplications([indexedGame, sameTitleApp], steamGames: games,
+				query: query, usageTracker: history, limit: 20)
+		}
+		let results = search("vs", games: [game])
+		XCTAssertEqual(Set(results.map(\.id)), Set(["steam:100", "app:\(sameTitleURL.path)"]))
+		let aliasMatches = search("Night Arcade", games: [game])
+		XCTAssertEqual(aliasMatches.map(\.id), ["steam:100"])
+		XCTAssertEqual(aliasMatches.first?.matchClass, 3)
+		XCTAssertEqual(aliasMatches.first?.url, game.launchURL)
+		XCTAssertEqual(search("Night Arcade").first?.url, bundle)
+	}
+
+	func testRecentLaunchesUseExistingHistoryAndSkipMissingTargets() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let old = temporary.appendingPathComponent("Older.txt")
+		let newer = temporary.appendingPathComponent("New Folder", isDirectory: true)
+		let install = temporary.appendingPathComponent("Steam Fixture", isDirectory: true)
+		let bundle = install.appendingPathComponent("Game.app", isDirectory: true)
+		try Data().write(to: old)
+		try FileManager.default.createDirectory(at: newer, withIntermediateDirectories: false)
+		let game = SteamGame(appID: "123", name: "Steam Fixture", installDirURL: install, appBundleURL: bundle)
+		let steamURL = try XCTUnwrap(game.launchURL)
+		let missing = temporary.appendingPathComponent("Missing.txt")
+		let entries = [old.path, steamURL.absoluteString, bundle.path, newer.path, missing.path, "shell:tool", "workflow:fixture"]
+		let records = Dictionary(uniqueKeysWithValues: entries.enumerated().map { offset, key in
+			(key, UsageTracker.Record(count: 1, lastUsed: Date(timeIntervalSince1970: Double(offset + 1))))
+		})
+		let historyURL = temporary.appendingPathComponent("history.json")
+		try JSONEncoder().encode(records).write(to: historyURL)
+		let history = UsageTracker(historyFileURL: historyURL)
+		XCTAssertEqual(history.recentLaunchKeys(), Array(entries.prefix(5).reversed()))
+
+		func results(filter: String = "", excluded: [String] = []) -> [LauncherItem] {
+			RecentLaunches.items(keys: history.recentLaunchKeys(), apps: [], steamGames: [game],
+				filter: filter, limit: 10, excludedPatterns: excluded, includeExcluded: false)
+		}
+		XCTAssertEqual(results().map(\.url), [newer, steamURL, old])
+		XCTAssertEqual(results().map(\.kind), [.directory, .steamGame(appID: "123"), .file])
+		XCTAssertEqual(results(filter: "Older.txt").map(\.url), [old])
+		XCTAssertEqual(results(excluded: [newer.path]).map(\.url), [steamURL, old])
+	}
+
+	func testSystemCommandRoutingAndWorkflowTargets() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
+		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
+		let spotlight = SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true)
+		let router = QueryRouter(configStore: config, usageTracker: history, spotlightService: spotlight,
+			pathBrowser: PathBrowserService(usageTracker: history))
+		let file = temporary.appendingPathComponent("Example.swift")
+		try Data().write(to: file)
+		let keyword = WorkflowRule(name: "Search Docs", triggerKind: .keyword, keyword: "docs")
+		let fileRule = WorkflowRule(name: "Inspect Swift", triggerKind: .file, markerFiles: ["*.swift"])
+		let directoryRule = WorkflowRule(name: "Directory Only")
+		config.config.workflows = [keyword, fileRule, directoryRule]
+
+		router.query = "@sleep"
+		XCTAssertEqual(router.results.first?.kind, .utility(.sleepMac))
+		router.query = "@reindex"
+		XCTAssertEqual(router.results.first?.kind, .utility(.reindex))
+		router.query = "@uptime"
+		XCTAssertEqual(router.results.first?.kind, .utility(.informational))
+		XCTAssertTrue(router.results.first?.title.hasPrefix("Up for ") == true)
+
+		router.query = "@workflow"
+		XCTAssertEqual(router.results.map(\.kind), [.workflowAction(rule: keyword, argument: "")])
+		router.query = "@workflow docs Swift language"
+		XCTAssertEqual(router.results.first?.kind, .workflowAction(rule: keyword, argument: "Swift language"))
+		router.searchWorkflows(for: file)
+		router.query = "@workflow inspect"
+		XCTAssertEqual(router.results.map(\.kind), [.workflowAction(rule: fileRule, argument: "")])
+		XCTAssertEqual(router.results.first?.url, file)
+		router.searchWorkflows(for: temporary)
+		XCTAssertEqual(router.results.map(\.kind), [.workflowAction(rule: directoryRule, argument: "")])
+		router.query = ""
+		router.query = "@workflow"
+		XCTAssertEqual(router.results.map(\.kind), [.workflowAction(rule: keyword, argument: "")])
+	}
+
+	private func temporaryDirectory() throws -> URL {
+		let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+		try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+		return url
+	}
+}

@@ -16,6 +16,9 @@ enum UtilityAction: Equatable {
 	case reloadConfig
 	case sleepDisplay
 	case sleepMac
+	case reindex
+	case searchInternal(String)
+	case informational
 	case showProcesses
 	case invalidPreferences
 	case hideOthers

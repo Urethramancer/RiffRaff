@@ -6,7 +6,7 @@ A fast, keyboard-first macOS launcher inspired by Alfred, built in Swift and Swi
 
 - **Global Hotkey (`⌥ Space`)** — Summon Riff-Raff from anywhere (customisable in Settings).
 - **Application & Alias Search** — Fuzzy-matches installed apps across standard and custom folders (such as Unity editors), including bundle aliases and acronyms. Exact and prefix matches come first, with frequency and recency helping order results within each match class.
-- **Steam Library Discovery** — Automatically reads Steam `libraryfolders.vdf` and `appmanifest_*.acf` manifests so installed Steam games launch directly via `steam://rungameid/…`.
+- **Steam Library Discovery** — Automatically reads Steam `libraryfolders.vdf` and `appmanifest_*.acf` manifests so installed Steam games launch through Steam. Each game shares one result with its indexed app bundle, including searches by bundle alias.
 - **Path Exclusions (`⌘.`)** — Hides noisy paths such as Xcode `DerivedData` and `Build/Products` debug builds by default; press `⌘.` inside the launcher to toggle visibility when needed.
 - **LaunchServices Micro-Sidebar (`Tab` / `⌘1`–`⌘9`)** — Inspect alternative openers (`Open With`), Quick Look (`⌘Y`), Reveal in Finder (`⌘R`), Copy Path (`⌘C`), Move to Trash, and Open in Terminal (`⌘T`).
 - **Running App & Command Tracking** — Shows a running indicator on active apps with **Quit**, **Hide**, and **Force Quit** actions, plus **Stop Command** for active Riff-Raff shell jobs.
@@ -48,6 +48,11 @@ In **Settings → Shell**, **PATH Completion** defaults to **Full PATH**. Choose
 | Command | Action |
 | --- | --- |
 | `@reload` | Reload config and refresh services. The active config stays in use if the file cannot be read or decoded. |
+| `@reindex` | Refresh Spotlight app discovery, configured app folders, and the Steam library. |
+| `@recent [filter]` | Reopen recent apps, files, folders, and Steam games, newest first. |
+| `@workflow [filter]` | Find and run keyword workflows by name or keyword. |
+| `@sleep` | Put the Mac to sleep. |
+| `@uptime` | Show the Mac’s startup time and time since startup. |
 | `@prefs [tab]` | Open General, Search, Keywords, Commands, Workflows, or Shell. |
 | `@procs [filter]` | List running apps and tracked shell jobs by name or PID. Return stops a selected shell job. |
 | `@hide-others` | Hide visible regular apps while keeping the app that was frontmost when the launcher opened. |
@@ -57,6 +62,6 @@ Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` reque
 
 ### Workflows
 
-Run a keyword workflow with Return, or choose a file or folder workflow in the sidebar. Use **Preview Workflow** in the sidebar to inspect the ordered steps, resolved values and shell directories, and failure policies. Values that depend on earlier shell output are marked as pending.
+Run a keyword workflow with Return or find it with `@workflow [filter]`. For a file or folder, use the sidebar or press `⌘⇧W` to search workflows for the selected result. Escape restores the original search and selection. Use **Preview Workflow** in the sidebar to inspect the ordered steps, resolved values and shell directories, and failure policies. Values that depend on earlier shell output are marked as pending.
 
 Shell steps support an optional `workingDirectory` relative to the workflow’s base directory, with support for `~`, and a positive `timeoutSeconds` for in-app execution. Steps stop the workflow on failure by default. Enable `continueOnError` to run subsequent steps and retain the failed final status. Terminal steps advance when macOS accepts the hand-off.

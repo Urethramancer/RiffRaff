@@ -20,6 +20,7 @@ struct LauncherView: View {
 	@State private var sidebarActions: [MicroSidebarAction] = []
 	@State private var lastQuery: String = ""
 	@State private var shellOrigin: (query: String, itemID: String?)?
+	@State private var workflowOrigin: (query: String, itemID: String)?
 	@State private var restoredSelectionID: String?
 	@State private var runningAppState: SelectedAppState?
 
@@ -106,6 +107,7 @@ struct LauncherView: View {
 		.onReceive(NotificationCenter.default.publisher(for: .riffRaffDidShowLauncher)) { _ in
 			if queryRouter.query.isEmpty {
 				clearShellContext()
+				workflowOrigin = nil
 				restoredSelectionID = nil
 			}
 		}
@@ -182,6 +184,7 @@ struct LauncherView: View {
 					if !value.trimmingCharacters(in: .whitespaces).hasPrefix("!") {
 						clearShellContext()
 					}
+					if !QueryRouter.isWorkflowSearch(value) { workflowOrigin = nil }
 					restoredSelectionID = nil
 					queryRouter.query = value
 				}),
@@ -475,6 +478,10 @@ struct LauncherView: View {
 					feedback.show(nil)
 					restoredSelectionID = origin.itemID
 					queryRouter.query = origin.query
+				} else if QueryRouter.isWorkflowSearch(queryRouter.query), let origin = workflowOrigin {
+					workflowOrigin = nil
+					restoredSelectionID = origin.itemID
+					queryRouter.query = origin.query
 				} else if isSidebarFocused {
 					isSidebarFocused = false
 				} else {
@@ -488,6 +495,14 @@ struct LauncherView: View {
 				return true
 			},
 			onFinderFolder: { targetFinderFolder() },
+			onBrowseWorkflows: {
+				guard let item = selectedItem, item.kind == .file || item.kind == .directory, let url = item.url else { return false }
+				feedback.show(nil)
+				workflowOrigin = (queryRouter.query, item.id)
+				restoredSelectionID = nil
+				queryRouter.searchWorkflows(for: url)
+				return true
+			},
 			onCommandDigit: { digit in
 				guard !feedback.isConfirmation else { return true }
 				if let action = sidebarActions.first(where: { $0.shortcutNumber == digit }) {
