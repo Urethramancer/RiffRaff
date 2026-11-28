@@ -33,6 +33,13 @@ final class NetworkDiagnosticsTests: XCTestCase {
 		XCTAssertTrue(DNSDiagnostics.reverseName("::1")?.hasPrefix("1.0.0.") == true)
 	}
 
+	func testSystemResolverReturnsBothLoopbackAddressFamilies() async throws {
+		let resolved = try await DNSDiagnostics.resolve("localhost")
+		let addresses = Set(resolved.split(whereSeparator: \.isNewline).map(String.init))
+		XCTAssertTrue(addresses.contains("127.0.0.1"))
+		XCTAssertTrue(addresses.contains("::1"))
+	}
+
 	func testPortAndWhoisFixtures() {
 		let output = """
 		p100

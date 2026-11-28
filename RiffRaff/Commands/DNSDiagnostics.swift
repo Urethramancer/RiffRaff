@@ -62,10 +62,31 @@ nonisolated enum DNSDiagnostics {
 	}
 
 	@concurrent private static func addresses(_ host: String) async throws -> [String] {
+		try await withThrowingTaskGroup(of: Result<[String], Error>.self) { group in
+			for family in [UInt32(kDNSServiceProtocol_IPv4), UInt32(kDNSServiceProtocol_IPv6)] {
+				group.addTask {
+					do { return .success(try await addresses(host, family: family)) }
+					catch { return .failure(error) }
+				}
+			}
+			var values = Set<String>()
+			var error: Error?
+			for try await result in group {
+				switch result {
+				case .success(let addresses): values.formUnion(addresses)
+				case .failure(let failure): error = error ?? failure
+				}
+			}
+			try Task.checkCancellation()
+			if !values.isEmpty { return values.sorted() }
+			throw error ?? NetworkDiagnostics.Failure.message("No IP addresses found.")
+		}
+	}
+
+	@concurrent private static func addresses(_ host: String, family: UInt32) async throws -> [String] {
 		let answer = Answers()
 		var service: DNSServiceRef?
-		let protocolFlags = UInt32(kDNSServiceProtocol_IPv4 | kDNSServiceProtocol_IPv6)
-		let status = DNSServiceGetAddrInfo(&service, UInt32(kDNSServiceFlagsTimeout), 0, protocolFlags, host, {
+		let status = DNSServiceGetAddrInfo(&service, UInt32(kDNSServiceFlagsTimeout), 0, family, host, {
 			_, flags, _, error, _, address, _, context in
 			guard let context else { return }
 			let answer = Unmanaged<Answers>.fromOpaque(context).takeUnretainedValue()

@@ -66,15 +66,16 @@ enum SystemToolQuery {
 					let identifier = String(display.identity.id)
 					let details = [display.name, "Current mode  \(current)", mirrored ? "Displays are mirrored." : nil]
 						.compactMap { $0 }.joined(separator: "\n")
-					let availableModes = mirrored ? [] : display.modes.filter { $0 != display.current }
+					let availableModes = display.modes.filter { $0 != display.current }
 					let acceptsDisplay = matches(argument, [display.name, current, identifier])
 					if acceptsDisplay {
 						rows.append(row("display:\(identifier):current", display.name, "Current · \(current)",
-							availableModes.isEmpty ? .displaysSettings : nil, details: details))
+							mirrored || availableModes.isEmpty ? .displaysSettings : nil, details: details))
 					}
 					for mode in availableModes where acceptsDisplay || matches(argument, [mode.description]) {
 						rows.append(row("display:\(identifier):\(mode.modeID):\(mode.description)", mode.description,
-							"\(display.name)  •  ↩ Preview mode", .previewDisplay(display.identity, mode), details: details))
+							"\(display.name)  •  " + (mirrored ? "↩ Open Displays Settings" : "↩ Preview mode"),
+							mirrored ? .displaysSettings : .previewDisplay(display.identity, mode), details: details))
 					}
 				}
 				rows.append(row("display:settings", "Open Displays Settings", "Manage mirroring and display options", .displaysSettings))
