@@ -126,6 +126,14 @@ final class ShellCommandService {
 		return nil
 	}
 
+	/// Formats a stored executable name for insertion into the command line.
+	nonisolated static func historyCommand(for executable: String) -> String {
+		let literal = executable.utf8.allSatisfy {
+			(48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0)
+		}
+		return (literal && !executable.hasPrefix("-") ? executable : CommandRunnerService.shellQuote(executable)) + " "
+	}
+
 	/// Resolves a literal executable token without evaluating the shell command.
 	nonisolated static func executableName(
 		command: String, paths: [String], workingDirectory: URL, fileManager: FileManager = .default

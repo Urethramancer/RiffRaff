@@ -52,6 +52,7 @@ struct MicroSidebarBuilder {
 
 	func buildActions(
 		for item: LauncherItem,
+		editShell: @escaping (String) -> Void = { _ in },
 		dismissPanel: @escaping () -> Void
 	) -> [MicroSidebarAction] {
 		var rawActions: [MicroSidebarAction] = []
@@ -93,6 +94,23 @@ struct MicroSidebarBuilder {
 				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
 				rawActions.append(copyPathAction(for: url))
 			}
+
+		case .systemProcess(let snapshot):
+			var values = [("PID", String(snapshot.identity.pid)), ("Details", snapshot.details)]
+			if let path = snapshot.path { values.insert(("Path", path), at: 1) }
+			for (label, value) in values {
+				rawActions.append(MicroSidebarAction(id: "copy:process:\(label)", title: "Copy \(label)",
+					subtitle: nil, icon: symbolIcon("doc.on.doc"), shortcutNumber: nil,
+					shortcutHint: label == "PID" ? "↩" : nil, section: .actions) {
+					alternativeApps.copyString(value)
+				})
+			}
+
+		case .shellHistory(let executable):
+			rawActions.append(MicroSidebarAction(id: item.id, title: "Edit Shell Command",
+				subtitle: nil, icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
+				editShell(executable)
+			})
 
 		case .file:
 			if let url = item.url {
@@ -596,7 +614,7 @@ struct MicroSidebarBuilder {
 		}
 	}
 
-	func executePrimary(item: LauncherItem, dismissPanel: @escaping () -> Void) {
+	func executePrimary(item: LauncherItem, editShell: (String) -> Void = { _ in }, dismissPanel: @escaping () -> Void) {
 		switch item.kind {
 		case .runningApp(let identity):
 			if let app = identity.resolve() {
@@ -623,6 +641,10 @@ struct MicroSidebarBuilder {
 			workflowRunner?.run(workflow: rule, targetURL: item.url, queryArgument: argument)
 		case .runningCommand(let info):
 			processTracker?.terminateCommand(id: info.id)
+		case .systemProcess(let snapshot):
+			alternativeApps.copyString(String(snapshot.identity.pid))
+		case .shellHistory(let executable):
+			editShell(executable)
 		case .shellCommand(let command):
 			guard !command.isEmpty else { return }
 			let workingDir = item.url ?? configStore.config.resolvedShellWorkingDirectory()

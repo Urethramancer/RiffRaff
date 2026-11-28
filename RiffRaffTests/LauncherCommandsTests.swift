@@ -97,6 +97,104 @@ final class LauncherCommandsTests: XCTestCase {
 		XCTAssertEqual(router.results.map(\.kind), [.workflowAction(rule: keyword, argument: "")])
 	}
 
+	func testFrequentLaunchesCombineSteamAliasesAndBreakTiesByRecencyAndID() {
+		let install = URL(fileURLWithPath: "/Games/Fixture")
+		let bundle = install.appendingPathComponent("Game.app")
+		let game = SteamGame(appID: "123", name: "Fixture", installDirURL: install, appBundleURL: bundle)
+		let gameKey = "steam://rungameid/123"
+		let old = Date(timeIntervalSince1970: 20)
+		let recent = Date(timeIntervalSince1970: 30)
+		let records: [String: UsageTracker.Record] = [
+			bundle.path: .init(count: 3, lastUsed: old),
+			gameKey: .init(count: 3, lastUsed: recent),
+			"/C": .init(count: 4, lastUsed: recent),
+			"/B": .init(count: 4, lastUsed: recent),
+			"/A": .init(count: 4, lastUsed: old),
+		]
+		XCTAssertEqual(RecentLaunches.orderedKeys(records: records, steamGames: [game], frequent: true,
+			excludedPatterns: [], includeExcluded: false), [gameKey, "/B", "/C", "/A"])
+		XCTAssertEqual(RecentLaunches.orderedKeys(records: records, steamGames: [game], frequent: true,
+			excludedPatterns: [bundle.path], includeExcluded: false), ["/B", "/C", "/A", gameKey])
+	}
+
+	func testShellHistoryRoutesToEditingAndUsesExecutableOnly() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
+		let historyURL = temporary.appendingPathComponent("history.json")
+		let older = Date(timeIntervalSince1970: 10)
+		let newer = Date(timeIntervalSince1970: 20)
+		let records: [String: UsageTracker.Record] = [
+			"shell:ls": .init(count: 3, lastUsed: older),
+			"shell:tool": .init(count: 1, lastUsed: newer),
+			"shell:/other/tool": .init(count: 5, lastUsed: newer)
+		]
+		try JSONEncoder().encode(records).write(to: historyURL)
+		let history = UsageTracker(historyFileURL: historyURL)
+		let router = QueryRouter(configStore: config, usageTracker: history,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true),
+			pathBrowser: PathBrowserService(usageTracker: history))
+		router.query = "@recent shell"
+		XCTAssertEqual(router.results.map(\.title), ["tool", "ls"])
+		router.query = "@frequent shell"
+		XCTAssertEqual(router.results.map(\.title), ["ls", "tool"])
+
+		let drawer = CommandRunnerService()
+		let sidebar = MicroSidebarBuilder(configStore: config, alternativeApps: AlternativeAppsService(),
+			commandRunner: drawer, usageTracker: history)
+		let item = try XCTUnwrap(router.results.first)
+		var edited = ""
+		sidebar.executePrimary(item: item, editShell: {
+			edited = "!" + ShellCommandService.historyCommand(for: $0)
+		}, dismissPanel: { XCTFail("Editing should keep the launcher open") })
+		XCTAssertEqual(edited, "!ls ")
+		XCTAssertFalse(drawer.isRunning)
+		XCTAssertFalse(drawer.isDrawerVisible)
+		XCTAssertEqual(ShellCommandService.historyCommand(for: "my tool"), "'my tool' ")
+	}
+
+	func testProcessCPURequiresConsecutiveReadingsForTheSameInstance() {
+		let first = ProcessIdentity(pid: 42, seconds: 100, microseconds: 1)
+		let replacement = ProcessIdentity(pid: 42, seconds: 100, microseconds: 2)
+		func reading(_ identity: ProcessIdentity, cpu: UInt64?, time: UInt64) -> ProcessSnapshot {
+			ProcessSnapshot(identity: identity, parent: 1, owner: "100", name: "tool", path: nil,
+				pathRestricted: true, residentBytes: nil, cpuTime: cpu, readingsRestricted: cpu == nil, sampledAt: time)
+		}
+		let previous = reading(first, cpu: 10, time: 100)
+		let current = reading(first, cpu: 50, time: 200)
+		XCTAssertEqual(ProcessSnapshot.cpuPercent(previous: previous, current: current), 40)
+		XCTAssertNil(ProcessSnapshot.cpuPercent(previous: previous, current: reading(replacement, cpu: 50, time: 200)))
+		XCTAssertNil(ProcessSnapshot.cpuPercent(previous: previous, current: reading(first, cpu: 5, time: 200)))
+		let restricted = reading(first, cpu: nil, time: 200)
+		XCTAssertNil(ProcessSnapshot.cpuPercent(previous: previous, current: restricted))
+		XCTAssertTrue(restricted.details.contains("Executable Restricted"))
+		XCTAssertTrue(restricted.details.contains("RSS Restricted"))
+		XCTAssertEqual(previous.id, current.id)
+		XCTAssertNotEqual(previous.id, reading(replacement, cpu: 50, time: 200).id)
+
+		func row(_ snapshot: ProcessSnapshot) -> LauncherItem {
+			LauncherItem(id: snapshot.id, kind: .systemProcess(snapshot), title: snapshot.name,
+				subtitle: snapshot.readings, url: nil, uti: nil, score: 0, icon: NSImage())
+		}
+		let replacementRow = row(reading(replacement, cpu: 50, time: 200))
+		XCTAssertEqual(LauncherView.resultIndex(for: previous.id, in: [replacementRow, row(current)]), 1)
+		XCTAssertNil(LauncherView.resultIndex(for: previous.id, in: [replacementRow]))
+	}
+
+	func testLiveProcessSamplingIncludesCurrentExecutable() async throws {
+		let pid = ProcessInfo.processInfo.processIdentifier
+		let firstTable = await ProcessSnapshot.sample(previous: [:])
+		let first = try XCTUnwrap(firstTable?[pid])
+		XCTAssertEqual(first.identity, ProcessIdentity.read(pid))
+		XCTAssertNotNil(first.path)
+		XCTAssertGreaterThan(first.residentBytes ?? 0, 0)
+		XCTAssertNil(first.cpuPercent)
+		let secondTable = await ProcessSnapshot.sample(previous: [first.identity: first])
+		let second = try XCTUnwrap(secondTable?[pid])
+		XCTAssertEqual(second.id, first.id)
+		XCTAssertNotNil(second.cpuPercent)
+	}
+
 	private func temporaryDirectory() throws -> URL {
 		let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 		try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

@@ -88,7 +88,7 @@ struct LauncherView: View {
 			lastQuery = currentQuery
 			let previousID = oldResults.indices.contains(selectedResultIndex) ? oldResults[selectedResultIndex].id : nil
 			let wantedID = restoredSelectionID ?? (sameQuery ? previousID : nil)
-			if let wantedID, let index = newResults.firstIndex(where: { $0.id == wantedID }) {
+			if let index = Self.resultIndex(for: wantedID, in: newResults) {
 				selectedResultIndex = index
 				restoredSelectionID = nil
 				syncSelectionSideEffects(for: newResults[index], resetSidebarFocus: !sameQuery)
@@ -97,9 +97,6 @@ struct LauncherView: View {
 				syncSelectionSideEffects(for: newResults.first)
 			}
 			updateSize()
-		}
-		.onChange(of: selectedResultIndex) { _, _ in
-			syncSelectionSideEffects(for: selectedItem)
 		}
 		.onChange(of: commandRunner.isDrawerVisible) { _, _ in updateSize() }
 		.onChange(of: configStore.config) { _, _ in syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false) }
@@ -117,6 +114,11 @@ struct LauncherView: View {
 				try? await Task.sleep(for: .milliseconds(400))
 			}
 		}
+	}
+
+	static func resultIndex(for id: String?, in results: [LauncherItem]) -> Int? {
+		guard let id else { return nil }
+		return results.firstIndex { $0.id == id }
 	}
 
 	private func updateSize() {
@@ -240,7 +242,7 @@ struct LauncherView: View {
 							} else {
 								if feedback.isConfirmation { feedback.show(nil) }
 								restoredSelectionID = nil
-								selectedResultIndex = index
+								selectResult(at: index)
 							}
 						}
 					}
@@ -278,6 +280,14 @@ struct LauncherView: View {
 							}
 						}
 						.padding(.horizontal, 4 * scale)
+
+						if case .systemProcess(let snapshot) = item.kind {
+							Text(snapshot.details)
+								.font(.system(size: 11 * scale))
+								.frame(maxWidth: .infinity, alignment: .leading)
+								.textSelection(.enabled)
+								.padding(.horizontal, 4 * scale)
+						}
 
 						let grouped = groupedSidebarActions()
 						ForEach(grouped, id: \.section) { group in
@@ -337,7 +347,7 @@ struct LauncherView: View {
 			return
 		}
 
-		sidebarActions = sidebarBuilder.buildActions(for: item) {
+		sidebarActions = sidebarBuilder.buildActions(for: item, editShell: editShellHistory) {
 			onDismiss(false)
 		}
 		if resetSidebarFocus || selectedSidebarIndex >= sidebarActions.count {
@@ -361,9 +371,19 @@ struct LauncherView: View {
 			return
 		}
 		guard let item = selectedItem else { return }
-		sidebarBuilder.executePrimary(item: item) {
+		sidebarBuilder.executePrimary(item: item, editShell: editShellHistory) {
 			onDismiss(false)
 		}
+	}
+
+	private func selectResult(at index: Int) {
+		selectedResultIndex = index
+		syncSelectionSideEffects(for: selectedItem)
+	}
+
+	private func editShellHistory(_ executable: String) {
+		enterShell(in: configStore.config.resolvedShellWorkingDirectory(),
+			command: ShellCommandService.historyCommand(for: executable))
 	}
 
 	private func clearShellContext() {
@@ -412,7 +432,7 @@ struct LauncherView: View {
 						selectedSidebarIndex -= 1
 					}
 				} else if !queryRouter.results.isEmpty {
-					selectedResultIndex = (selectedResultIndex - 1 + queryRouter.results.count) % queryRouter.results.count
+					selectResult(at: (selectedResultIndex - 1 + queryRouter.results.count) % queryRouter.results.count)
 				}
 			},
 			onMoveDown: {
@@ -423,7 +443,7 @@ struct LauncherView: View {
 						selectedSidebarIndex += 1
 					}
 				} else if !queryRouter.results.isEmpty {
-					selectedResultIndex = (selectedResultIndex + 1) % queryRouter.results.count
+					selectResult(at: (selectedResultIndex + 1) % queryRouter.results.count)
 				}
 			},
 			onMoveLeft: {

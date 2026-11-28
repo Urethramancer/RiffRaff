@@ -3,6 +3,31 @@ import UniformTypeIdentifiers
 
 /// Resolves existing launch history entries to targets that are still available.
 enum RecentLaunches {
+	static func orderedKeys(
+		records: [String: UsageTracker.Record], steamGames: [SteamGame], frequent: Bool,
+		excludedPatterns: [String], includeExcluded: Bool
+	) -> [String] {
+		let steamAliases = steamGames.reduce(into: [String: String]()) { aliases, game in
+			if let path = game.appBundleURL?.standardizedFileURL.path, let url = game.launchURL {
+				aliases[path] = url.absoluteString
+			}
+		}
+		var targets: [String: UsageTracker.Record] = [:]
+		for (key, record) in records {
+			let path = key.hasPrefix("/") ? URL(fileURLWithPath: key).standardizedFileURL.path : key
+			guard includeExcluded || !path.hasPrefix("/") ||
+				!PathExclusionMatcher.matches(path: path, patterns: excludedPatterns) else { continue }
+			let target = steamAliases[path] ?? path
+			if let prior = targets[target] {
+				targets[target] = .init(count: prior.count + min(Int.max - prior.count, record.count),
+					lastUsed: max(prior.lastUsed, record.lastUsed))
+			} else {
+				targets[target] = record
+			}
+		}
+		return UsageTracker.ordered(targets, frequent: frequent).map(\.key)
+	}
+
 	static func items(
 		keys: [String], apps: [SpotlightSearchService.AppEntry], steamGames: [SteamGame],
 		filter: String, limit: Int, excludedPatterns: [String], includeExcluded: Bool

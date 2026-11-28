@@ -49,12 +49,14 @@ In **Settings → Shell**, **PATH Completion** defaults to **Full PATH**. Choose
 | --- | --- |
 | `@reload` | Reload config and refresh services. The active config stays in use if the file cannot be read or decoded. |
 | `@reindex` | Refresh Spotlight app discovery, configured app folders, and the Steam library. |
-| `@recent [filter]` | Reopen recent apps, files, folders, and Steam games, newest first. |
+| `@recent [launches\|shell] [filter]` | Browse launch or shell history, newest first. Shell entries insert the executable for editing. |
+| `@frequent [launches\|shell] [filter]` | Browse launch or shell history by use count, then by most recent use. |
 | `@workflow [filter]` | Find and run keyword workflows by name or keyword. |
 | `@sleep` | Put the Mac to sleep. |
 | `@uptime` | Show the Mac’s startup time and time since startup. |
 | `@prefs [tab]` | Open General, Search, Keywords, Commands, Workflows, or Shell. |
-| `@procs [filter]` | List running apps and tracked shell jobs by name or PID. Return stops a selected shell job. |
+| `@procs [apps\|jobs\|tracked] [filter]` | List running apps and shell jobs with CPU, resident memory and elapsed time when available. Tracked shows apps and jobs started by Riff-Raff. Return stops a selected job. |
+| `@process [filter]` | Inspect system processes by name, PID or path. The sidebar shows process details and lets you copy the PID, executable path or full details. |
 | `@hide-others` | Hide visible regular apps while keeping the app that was frontmost when the launcher opened. |
 | `@kill-all` | Review live apps started by Riff-Raff, then press Return again to force quit the listed instances. Escape cancels. |
 

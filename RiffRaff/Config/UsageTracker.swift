@@ -49,12 +49,29 @@ final class UsageTracker {
 	}
 
 	func recentLaunchKeys() -> [String] {
-		records.filter { key, record in
-			record.count > 0 && (key.hasPrefix("/") || key.hasPrefix("steam://rungameid/"))
-		}.sorted { lhs, rhs in
+		Self.ordered(launchRecords(), frequent: false).map(\.key)
+	}
+
+	func launchRecords() -> [String: Record] {
+		records.filter { $0.value.count > 0 && ($0.key.hasPrefix("/") || $0.key.hasPrefix("steam://rungameid/")) }
+	}
+
+	func shellRecords() -> [String: Record] {
+		var executables: [String: Record] = [:]
+		for (key, record) in records where key.hasPrefix("shell:") && record.count > 0 {
+			let name = String(key.dropFirst("shell:".count))
+			guard !name.isEmpty, !name.contains("/"), !name.contains(where: \.isNewline) else { continue }
+			executables[name] = record
+		}
+		return executables
+	}
+
+	static func ordered(_ records: [String: Record], frequent: Bool) -> [(key: String, value: Record)] {
+		records.sorted { lhs, rhs in
+			if frequent, lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
 			if lhs.value.lastUsed != rhs.value.lastUsed { return lhs.value.lastUsed > rhs.value.lastUsed }
 			return lhs.key < rhs.key
-		}.map(\.key)
+		}
 	}
 
 	private func load() {

@@ -37,6 +37,9 @@ final class QueryRouter {
 	private var contextTarget: (command: String, url: URL)?
 	var hasContextTarget: Bool { contextTarget != nil }
 	private var spotlightDebounceTask: Task<Void, Never>?
+	private var processSamplingTask: Task<Void, Never>?
+	private var processSnapshots: [pid_t: ProcessSnapshot] = [:]
+	private var processSampleAvailable: Bool?
 
 	init(
 		configStore: ConfigStore,
@@ -171,6 +174,7 @@ final class QueryRouter {
 			clipboardEnabled: config.clipboardHistoryEnabled
 		)
 		mode = classified
+		updateProcessSampling()
 
 		switch classified {
 		case .empty:
@@ -439,11 +443,13 @@ final class QueryRouter {
 			let score = query.isEmpty && listAll ? 1000 : [info.command, String(info.pid), "running"]
 				.compactMap { FuzzyMatcher.score(query: query, candidate: $0) }.max()
 			guard let score else { return nil }
+			let snapshot = processSnapshots[info.pid].flatMap { $0.identity == info.processIdentity ? $0 : nil }
+			let readings = listAll ? "  •  " + processReadings(snapshot, startedAt: info.startedAt) : ""
 			return LauncherItem(
 				id: "cmd-running:\(info.id.uuidString)",
 				kind: .runningCommand(info),
 				title: "Running: \(info.command)",
-				subtitle: "PID \(info.pid)  •  \(info.workingDirectory.lastPathComponent)  •  ↩ Stop",
+				subtitle: "PID \(info.pid)  •  \(info.workingDirectory.lastPathComponent)  •  ↩ Stop\(readings)",
 				url: info.workingDirectory,
 				uti: nil,
 				score: score + 110.0,
@@ -528,8 +534,34 @@ final class QueryRouter {
 
 	func refreshProcesses() {
 		guard case .internalCommand(let query) = mode, Self.internalParts(query).name == "procs" else { return }
-		// Republish only when the visible process list changes.
 		refreshInternalCommands(query)
+	}
+
+	private func updateProcessSampling() {
+		guard case .internalCommand(let query) = mode, ["procs", "process"].contains(Self.internalParts(query).name) else {
+			processSamplingTask?.cancel()
+			processSamplingTask = nil
+			processSnapshots = [:]
+			processSampleAvailable = nil
+			return
+		}
+		guard processSamplingTask == nil else { return }
+		processSamplingTask = Task { [weak self] in
+			var previous: [ProcessIdentity: ProcessSnapshot] = [:]
+			while !Task.isCancelled {
+				let snapshots = await ProcessSnapshot.sample(previous: previous)
+				guard !Task.isCancelled, self != nil else { return }
+				previous = Dictionary(uniqueKeysWithValues: (snapshots ?? [:]).values.map { ($0.identity, $0) })
+				self?.publishProcessSample(snapshots)
+				try? await Task.sleep(for: .seconds(1))
+			}
+		}
+	}
+
+	private func publishProcessSample(_ snapshots: [pid_t: ProcessSnapshot]?) {
+		processSnapshots = snapshots ?? [:]
+		processSampleAvailable = snapshots != nil
+		if case .internalCommand(let query) = mode { refreshInternalCommands(query) }
 	}
 
 	private static func internalParts(_ query: String) -> (name: String, argument: String) {
@@ -550,12 +582,8 @@ final class QueryRouter {
 		switch name {
 		case "uptime":
 			updated = [uptimeItem()]
-		case "recent":
-			let config = configStore.config
-			let items = RecentLaunches.items(keys: usageTracker.recentLaunchKeys(), apps: spotlightService.applications,
-				steamGames: spotlightService.steamGames, filter: argument, limit: config.maxResults,
-				excludedPatterns: config.excludedPathPatterns, includeExcluded: showExcludedItems)
-			updated = items.isEmpty ? [infoItem(id: "recent:empty", title: "No recent launches", subtitle: "Reopen apps, files, folders or Steam games after launching them here.", symbol: "clock.arrow.circlepath")] : items
+		case "recent", "frequent":
+			updated = historyItems(argument: argument, frequent: name == "frequent")
 		case "workflow":
 			let items = matchingWorkflowItems(query: argument, workflows: configStore.config.workflows, browsing: true)
 			updated = items.isEmpty ? [
@@ -564,12 +592,16 @@ final class QueryRouter {
 					symbol: "flowchart")
 			] : Array(items.sorted(by: LauncherItem.ranksBefore).prefix(max(0, configStore.config.maxResults)))
 		case "procs":
-			let items = processItems(filter: argument)
+			let scope = Self.internalParts(argument)
+			let scoped = ["apps", "jobs", "tracked"].contains(scope.name)
+			let items = processItems(scope: scoped ? scope.name : "", filter: scoped ? scope.argument : argument)
 			updated = items.isEmpty ? [
 				LauncherItem(id: "procs:empty", kind: .utility(.showProcesses), title: "No matching processes",
 					subtitle: "Filter by app or command name, or PID", url: nil, uti: nil, score: 0,
 					icon: NSImage(systemSymbolName: "list.bullet", accessibilityDescription: nil) ?? NSImage())
 			] : items
+		case "process":
+			updated = systemProcessItems(filter: argument)
 		case "prefs":
 			let tabs = SettingsTab.allCases.filter { argument.isEmpty ? $0 == .general : $0.rawValue.hasPrefix(argument.lowercased()) }
 			let icon = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
@@ -606,19 +638,24 @@ final class QueryRouter {
 			url: nil, uti: nil, score: 0, icon: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
 	}
 
-	private func processItems(filter: String) -> [LauncherItem] {
+	private func processItems(scope: String, filter: String) -> [LauncherItem] {
 		_ = processTracker?.liveTrackedApps()
-		var items = activeCommandItems(for: filter, listAll: true)
-		for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+		var items = scope == "apps" ? [] : activeCommandItems(for: filter, listAll: true)
+		for app in NSWorkspace.shared.runningApplications where scope != "jobs" && !app.isTerminated {
 			guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
 				  let identity = AppInstance(app) else { continue }
 			let name = app.localizedName ?? app.bundleIdentifier ?? "App"
 			let tracked = processTracker?.wasLaunchedByRiffRaff(runningApp: app) == true
+			guard scope != "tracked" || tracked else { continue }
 			let match = [name, String(identity.pid), app.bundleIdentifier ?? ""]
 				.compactMap { FuzzyMatcher.score(query: filter, candidate: $0) }.max()
 			guard filter.isEmpty || match != nil else { continue }
+			let snapshot = processSnapshots[identity.pid].flatMap {
+				abs($0.identity.startedAt.timeIntervalSince(identity.launchDate)) < 0.001 ? $0 : nil
+			}
+			let readings = processReadings(snapshot, startedAt: identity.launchDate)
 			items.append(LauncherItem(id: "running-app:\(identity.pid):\(identity.launchDate.timeIntervalSinceReferenceDate)",
-				kind: .runningApp(identity), title: name, subtitle: "PID \(identity.pid)" + (tracked ? "  •  Started by Riff-Raff" : ""),
+				kind: .runningApp(identity), title: name, subtitle: "PID \(identity.pid)  •  \(readings)" + (tracked ? "  •  Started by Riff-Raff" : ""),
 				url: identity.bundleURL, uti: nil, score: match ?? 1000, icon: app.icon ?? NSImage()))
 		}
 		return items.sorted {
@@ -626,6 +663,67 @@ final class QueryRouter {
 			if $0.title != $1.title { return ShellCommandService.namePrecedes($0.title, $1.title) }
 			return $0.id < $1.id
 		}
+	}
+
+	private func processReadings(_ snapshot: ProcessSnapshot?, startedAt: Date) -> String {
+		let seconds = max(0, Int(Date().timeIntervalSince(startedAt)))
+		let elapsed = Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))
+		return "\(snapshot?.readings ?? "CPU Unavailable  •  RSS Unavailable")  •  Elapsed \(elapsed)"
+	}
+
+	private func systemProcessItems(filter: String) -> [LauncherItem] {
+		let icon = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil) ?? NSImage()
+		let numericPID = pid_t(filter)
+		let items = processSnapshots.values.compactMap { snapshot -> LauncherItem? in
+			let score: Double?
+			if filter.isEmpty {
+				score = 0
+			} else if let numericPID {
+				score = numericPID == snapshot.identity.pid ? 1000 : nil
+			} else {
+				score = [snapshot.name, snapshot.path ?? ""].compactMap { FuzzyMatcher.score(query: filter, candidate: $0) }.max()
+			}
+			guard let score else { return nil }
+			return LauncherItem(id: snapshot.id, kind: .systemProcess(snapshot), title: snapshot.name,
+				subtitle: "PID \(snapshot.identity.pid)  •  \(snapshot.readings)", url: nil, uti: nil, score: score, icon: icon)
+		}
+		if items.isEmpty {
+			let title = switch processSampleAvailable {
+			case nil: "Sampling system processes…"
+			case false: "Process list unavailable"
+			case true: "No matching processes"
+			}
+			return [infoItem(id: "process:empty", title: title, subtitle: "Filter by name, PID or executable path.", symbol: "cpu")]
+		}
+		return items.sorted {
+			if $0.score != $1.score { return $0.score > $1.score }
+			if $0.title != $1.title { return $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+			return $0.id < $1.id
+		}
+	}
+
+	private func historyItems(argument: String, frequent: Bool) -> [LauncherItem] {
+		let scope = Self.internalParts(argument)
+		let filter = ["launches", "shell"].contains(scope.name) ? scope.argument : argument
+		let config = configStore.config
+		let limit = max(0, config.maxResults)
+		let items: [LauncherItem]
+		if scope.name == "shell" {
+			let icon = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil) ?? NSImage()
+			items = Array(UsageTracker.ordered(usageTracker.shellRecords(), frequent: frequent)
+				.filter { filter.isEmpty || FuzzyMatcher.score(query: filter, candidate: $0.key) != nil }
+				.prefix(limit).map { name, record in
+					LauncherItem(id: "history:shell:\(name)", kind: .shellHistory(executable: name), title: name,
+						subtitle: "\(record.count) uses  •  ↩ Edit shell command", url: nil, uti: nil, score: 0, icon: icon)
+				})
+		} else {
+			let games = spotlightService.steamGames
+			let keys = RecentLaunches.orderedKeys(records: usageTracker.launchRecords(), steamGames: games, frequent: frequent,
+				excludedPatterns: config.excludedPathPatterns, includeExcluded: showExcludedItems)
+			items = RecentLaunches.items(keys: keys, apps: spotlightService.applications, steamGames: games, filter: filter,
+				limit: limit, excludedPatterns: config.excludedPathPatterns, includeExcluded: showExcludedItems)
+		}
+		return items.isEmpty ? [infoItem(id: "history:empty", title: "No matching history", subtitle: "Filter launch or shell history by name.", symbol: "clock.arrow.circlepath")] : items
 	}
 
 	private func internalCommandItems(for query: String) -> [LauncherItem] {
@@ -636,9 +734,11 @@ final class QueryRouter {
 			("internal:uptime", "uptime", .searchInternal("uptime"), "@uptime — System Uptime", "Show the time since the Mac started", "clock"),
 			("internal:reindex", "reindex", .reindex, "@reindex — Refresh App Discovery", "Refresh application and Steam indexes", "arrow.trianglehead.clockwise"),
 			("internal:recent", "recent", .searchInternal("recent"), "@recent — Recent Launches", "Reopen recently used apps, files, folders or Steam games", "clock.arrow.circlepath"),
+			("internal:frequent", "frequent", .searchInternal("frequent"), "@frequent — Frequent Targets", "Find launch or shell history by number of uses", "clock.arrow.circlepath"),
 			("internal:workflow", "workflow", .searchInternal("workflow"), "@workflow — Find Workflows", "Search and run workflows or preview their steps", "flowchart"),
 			("internal:prefs", "prefs", .openSettings(.general), "@prefs — Settings", "Open General or type a tab name", "gearshape"),
-			("internal:procs", "procs", .showProcesses, "@procs — Processes", "List running apps and shell jobs", "list.bullet"),
+			("internal:procs", "procs", .searchInternal("procs"), "@procs — Running Apps and Jobs", "List running apps and shell jobs", "list.bullet"),
+			("internal:process", "process", .searchInternal("process"), "@process — System Processes", "Inspect processes by name, PID or executable path", "cpu"),
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")

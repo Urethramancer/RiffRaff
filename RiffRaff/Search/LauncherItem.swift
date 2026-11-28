@@ -37,8 +37,10 @@ enum LauncherItemKind: Equatable {
 	case keywordAction(rule: KeywordRule, rawArgument: String, expandedTarget: String)
 	case workflowAction(rule: WorkflowRule, argument: String)
 	case shellCommand(command: String)
+	case shellHistory(executable: String)
 	case runningCommand(LaunchedCommandInfo)
 	case runningApp(AppInstance)
+	case systemProcess(ProcessSnapshot)
 	case utility(UtilityAction)
 }
 

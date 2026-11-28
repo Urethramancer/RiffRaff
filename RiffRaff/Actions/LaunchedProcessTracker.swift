@@ -9,6 +9,7 @@ nonisolated struct LaunchedCommandInfo: Identifiable, Equatable, Sendable {
 	let workingDirectory: URL
 	let pid: Int32
 	let startedAt: Date
+	var processIdentity: ProcessIdentity? = nil
 }
 
 /// A PID combined with properties that distinguish a replacement instance of the same app.
@@ -76,11 +77,17 @@ final class LaunchedProcessTracker {
 	}
 
 	func registerRunningCommand(id: UUID, command: String, workingDirectory: URL, process: Process, stop: (() -> Void)? = nil) {
-		stopCommands[id] = stop ?? {
-			if process.isRunning { process.terminate() }
+		let identity = ProcessIdentity.read(process.processIdentifier)
+		stopCommands[id] = {
+			guard process.isRunning, let identity, ProcessIdentity.read(identity.pid) == identity else { return }
+			if let stop {
+				stop()
+			} else {
+				process.terminate()
+			}
 		}
 		let info = LaunchedCommandInfo(id: id, command: command, workingDirectory: workingDirectory,
-			pid: process.processIdentifier, startedAt: Date())
+			pid: process.processIdentifier, startedAt: Date(), processIdentity: identity)
 		activeCommands.insert(info, at: 0)
 	}
 

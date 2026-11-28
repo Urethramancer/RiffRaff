@@ -287,7 +287,7 @@ final class CommandRunnerService {
 		}
 	}
 
-	private nonisolated static func shellQuote(_ value: String) -> String {
+	nonisolated static func shellQuote(_ value: String) -> String {
 		"'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
 	}
 
