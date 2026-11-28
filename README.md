@@ -62,6 +62,22 @@ In **Settings → Shell**, **PATH Completion** defaults to **Full PATH**. Choose
 
 Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` requests a quit, and `⌘K` force quits. Quit confirmations follow the General settings. Riff-Raff reports when a request is accepted and when the app exits.
 
+### Network diagnostics
+
+| Command | Action |
+| --- | --- |
+| `@network [filter]` | List network interfaces, state, and IPv4 and IPv6 addresses. |
+| `@ip` | Show local addresses. Select **Public IP via ipify** to send a separate request to ipify. |
+| `@dns <host-or-IP>` | Resolve a host or look up the reverse DNS record for an IP. |
+| `@dig <name> [type]` | Query the macOS DNS service for records and TTLs. Choose A, AAAA, MX, TXT, CNAME, NS, SOA, SRV, CAA or PTR. Defaults to A. |
+| `@whois <IP>` | Show bounded IP registration output from the macOS WHOIS client. |
+| `@ping <host-or-IP>` | Send four probes to one address and show latency and packet loss. |
+| `@ports [filter]` | List visible local TCP listeners and UDP bindings. Select a binding to inspect its process. |
+| `@cert <host[:port]>` | Show the peer certificate chain and macOS trust result. The default port is 443. |
+| `@http [GET\|HEAD] <URL>` | Show the first HTTP(S) response in Body and Headers tabs. Defaults to GET, with a 10-second deadline and a 1 MiB body preview. |
+
+Press Return on a diagnostic to run it. Press Escape to cancel a diagnostic in progress. Keyword links and HTTP(S) clipboard entries offer **Preview HTTP Response** in the sidebar.
+
 ### Workflows
 
 Run a keyword workflow with Return or find it with `@workflow [filter]`. For a file or folder, use the sidebar or press `⌘⇧W` to search workflows for the selected result. Escape restores the original search and selection. Use **Preview Workflow** in the sidebar to inspect the ordered steps, resolved values and shell directories, and failure policies. Values that depend on earlier shell output are marked as pending.

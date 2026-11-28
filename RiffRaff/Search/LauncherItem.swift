@@ -20,6 +20,8 @@ enum UtilityAction: Equatable {
 	case searchInternal(String)
 	case informational
 	case conversion(ConversionRequest)
+	case network(NetworkRequest)
+	case inspectPort(PortBinding)
 	case showProcesses
 	case invalidPreferences
 	case hideOthers

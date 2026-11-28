@@ -59,6 +59,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		},
 		onConversion: { [weak self] request in
 			self?.performConversion(request)
+		},
+		onNetwork: { [weak self] request in
+			self?.performNetworkRequest(request)
+		},
+		onInspectPort: { [weak self] port in
+			guard let self else { return }
+			if !self.queryRouter.searchProcess(from: port) {
+				self.feedback.show("The process has exited or is unavailable. Refresh local ports to check again.")
+			}
 		}
 	)
 
@@ -70,9 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private var helpWindowController: NSWindowController?
 	private var conversionID: UUID?
 	private var conversionTask: Task<ConversionTools.Output, Error>?
+	private var networkTask: Task<Void, Never>?
+	private let networkProgress = "Running network diagnostic…  •  Esc to cancel"
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
+		queryRouter.onQueryChange = { [weak self] in self?.cancelNetworkRequest() }
 
 		clipboardHistory.configure(
 			enabled: configStore.config.clipboardHistoryEnabled,
@@ -116,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 				self?.processTracker.frontmostAtLauncherOpen = NSWorkspace.shared.frontmostApplication.flatMap(AppInstance.init)
 			},
 			onHide: { [weak self] in
+				self?.cancelNetworkRequest()
 				self?.conversionTask?.cancel()
 				self?.conversionID = nil
 				self?.feedback.show(nil)
@@ -293,6 +306,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 				self.feedback.show(error.localizedDescription)
 			}
 		}
+	}
+
+	private func performNetworkRequest(_ request: NetworkRequest) {
+		cancelNetworkRequest()
+		let query = queryRouter.query
+		let owner = commandRunner.drawerOwner
+		feedback.showProgress(networkProgress) { [weak self] in self?.cancelNetworkRequest() }
+		networkTask = Task { [weak self] in
+			let result: Result<NetworkDiagnostics.Result, Error>
+			do { result = .success(try await NetworkDiagnostics.run(request)) }
+			catch { result = .failure(error) }
+			guard !Task.isCancelled, let self else { return }
+			self.networkTask = nil
+			guard self.queryRouter.query == query, self.feedback.message == self.networkProgress else { return }
+			self.feedback.show(nil)
+			switch result {
+			case .success(.preview(let title, let body, let headers)):
+				guard self.commandRunner.drawerOwner == owner, !self.commandRunner.isRunning else { return }
+				self.commandRunner.showPreview(title: title, workingDirectory: nil, output: body, headers: headers)
+			case .success(.ports(let bindings, let warning)):
+				self.queryRouter.displayPortBindings(bindings)
+				if let warning { self.feedback.show(warning) }
+			case .failure(let error):
+				self.feedback.show(error.localizedDescription)
+			}
+		}
+	}
+
+	private func cancelNetworkRequest() {
+		guard let networkTask else { return }
+		networkTask.cancel()
+		self.networkTask = nil
+		if feedback.message == networkProgress { feedback.show(nil) }
 	}
 
 	@discardableResult

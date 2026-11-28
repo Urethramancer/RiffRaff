@@ -489,7 +489,9 @@ struct LauncherView: View {
 				executePrimarySelected()
 			},
 			onCancel: {
-				if feedback.isConfirmation {
+				if feedback.cancelProgress() {
+					return
+				} else if feedback.isConfirmation {
 					feedback.show(nil)
 				} else if commandRunner.isDrawerVisible {
 					commandRunner.closeDrawer()
@@ -500,6 +502,9 @@ struct LauncherView: View {
 					queryRouter.query = origin.query
 				} else if queryRouter.hasContextTarget, let origin = contextOrigin {
 					contextOrigin = nil
+					restoredSelectionID = origin.itemID
+					queryRouter.query = origin.query
+				} else if let origin = queryRouter.portInspectionOrigin {
 					restoredSelectionID = origin.itemID
 					queryRouter.query = origin.query
 				} else if isSidebarFocused {

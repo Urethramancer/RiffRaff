@@ -17,6 +17,8 @@ struct MicroSidebarBuilder {
 	private let onReindex: () -> Void
 	private let onSearchInternal: (String) -> Void
 	private let onConversion: (ConversionRequest) -> Void
+	private let onNetwork: (NetworkRequest) -> Void
+	private let onInspectPort: (PortBinding) -> Void
 
 	init(
 		configStore: ConfigStore,
@@ -32,7 +34,9 @@ struct MicroSidebarBuilder {
 		onReloadConfig: @escaping () -> Void = {},
 		onReindex: @escaping () -> Void = {},
 		onSearchInternal: @escaping (String) -> Void = { _ in },
-		onConversion: @escaping (ConversionRequest) -> Void = { _ in }
+		onConversion: @escaping (ConversionRequest) -> Void = { _ in },
+		onNetwork: @escaping (NetworkRequest) -> Void = { _ in },
+		onInspectPort: @escaping (PortBinding) -> Void = { _ in }
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
@@ -48,6 +52,8 @@ struct MicroSidebarBuilder {
 		self.onReindex = onReindex
 		self.onSearchInternal = onSearchInternal
 		self.onConversion = onConversion
+		self.onNetwork = onNetwork
+		self.onInspectPort = onInspectPort
 	}
 
 	func buildActions(
@@ -506,8 +512,9 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion:
-				rawActions.append(MicroSidebarAction(id: item.id, title: item.title, subtitle: item.subtitle,
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort:
+				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
+				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
 					executePrimary(item: item, dismissPanel: dismissPanel)
 				})
@@ -529,6 +536,20 @@ struct MicroSidebarBuilder {
 					}
 				)
 			}
+		}
+
+		let link: String?
+		switch item.kind {
+		case .clipboardEntry(let entry): link = entry.text
+		case .keywordAction(let rule, _, let target) where rule.actionKind == .urlTemplate: link = target
+		default: link = nil
+		}
+		if let link, let url = NetworkToolQuery.httpURL(link) {
+			rawActions.append(MicroSidebarAction(id: "http-preview", title: "Preview HTTP Response",
+				subtitle: url.host, icon: symbolIcon("globe"), shortcutNumber: nil,
+				shortcutHint: nil, section: .actions) {
+				onNetwork(.http(method: "GET", url: url))
+			})
 		}
 
 		// Order actions by SidebarSection.allCases so flat keyboard navigation matches visual groups
@@ -685,6 +706,10 @@ struct MicroSidebarBuilder {
 				onSearchInternal(command)
 			case .conversion(let request):
 				onConversion(request)
+			case .network(let request):
+				onNetwork(request)
+			case .inspectPort(let port):
+				onInspectPort(port)
 			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Collapsible live command output drawer displayed beneath the launcher results.
 struct CommandOutputDrawerView: View {
-	let commandRunner: CommandRunnerService
+	@Bindable var commandRunner: CommandRunnerService
 
 	@Environment(\.uiScale) private var uiScale
 
@@ -31,6 +31,18 @@ struct CommandOutputDrawerView: View {
 				}
 
 				Spacer()
+
+				if commandRunner.previewHeaders != nil {
+					Picker("Response", selection: $commandRunner.previewTab) {
+						ForEach(CommandRunnerService.PreviewTab.allCases, id: \.self) { tab in
+							Text(tab.rawValue).tag(tab)
+						}
+					}
+					.pickerStyle(.segmented)
+					.labelsHidden()
+					.fixedSize()
+					.controlSize(.mini)
+				}
 
 				if let code = commandRunner.exitCode, !commandRunner.isRunning {
 					let elapsed = commandRunner.duration.map { String(format: " (%.2fs)", $0) } ?? ""
@@ -67,15 +79,15 @@ struct CommandOutputDrawerView: View {
 
 			ScrollViewReader { proxy in
 				ScrollView {
-					Text(commandRunner.outputText.isEmpty && commandRunner.isRunning ? "Running…" : commandRunner.outputText)
+					Text(commandRunner.visibleOutput.isEmpty && commandRunner.isRunning ? "Running…" : commandRunner.visibleOutput)
 						.font(.system(size: 11 * uiScale, design: .monospaced))
 						.frame(maxWidth: .infinity, alignment: .leading)
 						.textSelection(.enabled)
 						.padding(10 * uiScale)
 						.id("output-bottom")
 				}
-				.onChange(of: commandRunner.outputText) { _, _ in
-					proxy.scrollTo("output-bottom", anchor: .bottom)
+				.onChange(of: commandRunner.visibleOutput) { _, _ in
+					proxy.scrollTo("output-bottom", anchor: commandRunner.canRerun || commandRunner.isRunning ? .bottom : .top)
 				}
 			}
 		}

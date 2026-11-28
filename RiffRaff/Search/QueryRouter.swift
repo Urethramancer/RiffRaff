@@ -8,9 +8,13 @@ import Observation
 final class QueryRouter {
 	var query: String = "" {
 		didSet {
-			if let contextTarget, Self.command(in: query) != contextTarget.command {
+			let command = Self.command(in: query)
+			if let contextTarget, command != contextTarget.command {
 				self.contextTarget = nil
 			}
+			if command != "process" { portInspection = nil }
+			if command != "ports" && portInspection == nil { portBindings = nil }
+			if query != oldValue { onQueryChange?() }
 			scheduleUpdate()
 		}
 	}
@@ -40,6 +44,9 @@ final class QueryRouter {
 	private var processSamplingTask: Task<Void, Never>?
 	private var processSnapshots: [pid_t: ProcessSnapshot] = [:]
 	private var processSampleAvailable: Bool?
+	private var portBindings: [PortBinding]?
+	private var portInspection: (query: String, port: PortBinding)?
+	var onQueryChange: (() -> Void)?
 
 	init(
 		configStore: ConfigStore,
@@ -71,6 +78,23 @@ final class QueryRouter {
 	func searchFileTools(for url: URL) {
 		contextTarget = ("file", url)
 		query = "@file "
+	}
+
+	func displayPortBindings(_ bindings: [PortBinding]) {
+		guard Self.command(in: query) == "ports" else { return }
+		portBindings = bindings
+		refresh()
+	}
+
+	func searchProcess(from port: PortBinding) -> Bool {
+		guard let identity = port.identity, ProcessIdentity.read(port.pid) == identity else { return false }
+		portInspection = (query, port)
+		query = "@process \(port.pid)"
+		return true
+	}
+
+	var portInspectionOrigin: (query: String, itemID: String)? {
+		portInspection.map { ($0.query, $0.port.id) }
 	}
 
 	func setShellDirectory(_ directory: URL?) {
@@ -573,6 +597,10 @@ final class QueryRouter {
 	private func refreshInternalCommands(_ query: String) {
 		let (name, argument) = Self.internalParts(query)
 		let updated: [LauncherItem]
+		if let toolItems = NetworkToolQuery.items(command: name, argument: argument, ports: portBindings) {
+			if results != toolItems { results = toolItems }
+			return
+		}
 		if let toolItems = ConversionToolQuery.items(command: name, argument: argument,
 			directory: configStore.config.resolvedShellWorkingDirectory(),
 			selectedFile: contextTarget?.command == "file" ? contextTarget?.url : nil) {
@@ -675,6 +703,7 @@ final class QueryRouter {
 		let icon = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil) ?? NSImage()
 		let numericPID = pid_t(filter)
 		let items = processSnapshots.values.compactMap { snapshot -> LauncherItem? in
+			if let port = portInspection?.port, numericPID == port.pid, snapshot.identity != port.identity { return nil }
 			let score: Double?
 			if filter.isEmpty {
 				score = 0
@@ -742,7 +771,7 @@ final class QueryRouter {
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
-		] + ConversionToolQuery.commands.map { command in
+		] + (ConversionToolQuery.commands + NetworkToolQuery.commands).map { command in
 			("internal:\(command.name)", command.name, .searchInternal(command.name),
 			 "@\(command.name) — \(command.title)", command.hint, command.symbol)
 		}

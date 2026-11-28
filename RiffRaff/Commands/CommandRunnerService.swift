@@ -5,6 +5,11 @@ import Observation
 /// Executes directory build/run commands and streams output to an in-app drawer or Terminal.
 @Observable
 final class CommandRunnerService {
+	enum PreviewTab: String, CaseIterable {
+		case body = "Body"
+		case headers = "Headers"
+	}
+
 	private(set) var isDrawerVisible: Bool = false
 	private(set) var isRunning: Bool = false
 	private(set) var activeCommand: String = ""
@@ -12,6 +17,9 @@ final class CommandRunnerService {
 	private(set) var outputText: String = ""
 	private(set) var exitCode: Int32?
 	private(set) var duration: TimeInterval?
+	private(set) var previewHeaders: String?
+	var previewTab: PreviewTab = .body
+	var visibleOutput: String { previewTab == .headers ? (previewHeaders ?? outputText) : outputText }
 
 	private var currentProcess: Process?
 	private(set) var drawerOwner: UUID?
@@ -57,6 +65,7 @@ final class CommandRunnerService {
 		cancel()
 		stopWorkflow = nil
 		copyPreviewOutput = nil
+		setPreviewHeaders(nil)
 
 		isDrawerVisible = true
 		isRunning = true
@@ -125,8 +134,9 @@ final class CommandRunnerService {
 		}
 	}
 
-	func showPreview(title: String, workingDirectory: URL?, output: String, copyOutput: (() -> Void)? = nil) {
+	func showPreview(title: String, workingDirectory: URL?, output: String, headers: String? = nil, copyOutput: (() -> Void)? = nil) {
 		copyPreviewOutput = copyOutput
+		setPreviewHeaders(headers)
 		drawerOwner = UUID()
 		stopWorkflow = nil
 		currentProcess = nil
@@ -143,6 +153,7 @@ final class CommandRunnerService {
 	func beginWorkflow(title: String, directory: URL, stop: @escaping () -> Void) -> UUID {
 		cancel()
 		copyPreviewOutput = nil
+		setPreviewHeaders(nil)
 		currentProcess = nil
 		let owner = UUID()
 		drawerOwner = owner
@@ -189,7 +200,7 @@ final class CommandRunnerService {
 			copyPreviewOutput()
 		} else {
 			NSPasteboard.general.clearContents()
-			NSPasteboard.general.setString(outputText, forType: .string)
+			NSPasteboard.general.setString(visibleOutput, forType: .string)
 		}
 	}
 
@@ -197,10 +208,16 @@ final class CommandRunnerService {
 		cancel()
 		drawerOwner = nil
 		copyPreviewOutput = nil
+		setPreviewHeaders(nil)
 		stopWorkflow = nil
 		currentProcess = nil
 		isDrawerVisible = false
 		isRunning = false
+	}
+
+	private func setPreviewHeaders(_ headers: String?) {
+		previewHeaders = headers.map(Self.sanitizeTerminalOutput)
+		previewTab = .body
 	}
 
 	func openInTerminal(

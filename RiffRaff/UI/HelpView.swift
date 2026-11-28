@@ -149,6 +149,19 @@ struct HelpView: View {
 				shortcutRow("@kill-all", "Review live apps started by Riff-Raff, then press Return to force quit")
 				shortcutRow("@quit", "Quit Riff-Raff immediately")
 			}
+			helpCard("Network Diagnostics") {
+				shortcutRow("@network [filter]", "List interfaces, state, and IPv4 and IPv6 addresses")
+				shortcutRow("@ip", "Show local addresses. Choose Public IP via ipify to make a separate request.")
+				shortcutRow("@dns <host-or-IP>", "Resolve a host or look up an IP address in reverse")
+				shortcutRow("@dig <name> [type]", "Query A, AAAA, MX, TXT, CNAME, NS, SOA, SRV, CAA or PTR records and TTLs. Defaults to A.")
+				shortcutRow("@whois <IP>", "Show bounded registration information from the macOS WHOIS client")
+				shortcutRow("@ping <host-or-IP>", "Send four probes to one destination")
+				shortcutRow("@ports [filter]", "List visible local TCP listeners and UDP bindings. Select Inspect Process to see the owner.")
+				shortcutRow("@cert <host[:port]>", "Inspect a peer certificate chain and macOS trust. Defaults to port 443.")
+				shortcutRow("@http [GET|HEAD] <URL>", "Preview the first HTTP(S) response with separate Body and Headers tabs")
+				bullet("Press Return to run a diagnostic and Escape to cancel it.")
+				bullet("Use Preview HTTP Response in the sidebar for a keyword link or HTTP(S) clipboard entry.")
+			}
 
 		case .keywordsAndWorkflows:
 			topicHeader("Keywords, Clipboard & Workflows", subtitle: "Automate web searches, shell templates, and multi-step pipelines.")

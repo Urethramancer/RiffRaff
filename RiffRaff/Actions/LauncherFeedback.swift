@@ -9,6 +9,7 @@ final class LauncherFeedback {
 	var isTargetingFinder = false
 	private(set) var isTrackingExit = false
 	private var confirmation: (() -> Void)?
+	private var cancelOperation: (() -> Void)?
 	private var revision = UUID()
 
 	func show(_ message: String?) {
@@ -17,6 +18,19 @@ final class LauncherFeedback {
 		isConfirmation = false
 		isTrackingExit = false
 		confirmation = nil
+		cancelOperation = nil
+	}
+
+	func showProgress(_ message: String, cancel: @escaping () -> Void) {
+		show(message)
+		cancelOperation = cancel
+	}
+
+	func cancelProgress() -> Bool {
+		guard let cancel = cancelOperation else { return false }
+		show(nil)
+		cancel()
+		return true
 	}
 
 	func confirm(_ message: String, action: @escaping () -> Void) {
