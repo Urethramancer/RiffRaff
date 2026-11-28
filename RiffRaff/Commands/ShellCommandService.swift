@@ -5,13 +5,14 @@ final class ShellCommandService {
 	nonisolated struct Executable: Sendable {
 		let name: String
 		let isSystem: Bool
+		var url: URL? = nil
 	}
 
 	private var directories: [String]?
 	private var executables: [Executable] = []
 	private var refreshedAt: Date?
 	private var generation = UUID()
-	private var isScanning = false
+	private(set) var isScanning = false
 
 	func invalidate() {
 		directories = nil
@@ -53,7 +54,7 @@ final class ShellCommandService {
 				let fullPath = (directory as NSString).appendingPathComponent(entry)
 				guard isExecutable(fullPath, fileManager: fileManager) else { continue }
 				seen.insert(entry)
-				commands.append(Executable(name: entry, isSystem: isSystem))
+				commands.append(Executable(name: entry, isSystem: isSystem, url: URL(fileURLWithPath: fullPath)))
 			}
 		}
 		return commands.sorted { namePrecedes($0.name, $1.name) }

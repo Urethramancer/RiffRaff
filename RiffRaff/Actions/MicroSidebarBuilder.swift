@@ -21,6 +21,7 @@ struct MicroSidebarBuilder {
 	private let onInspectPort: (PortBinding) -> Void
 	private let onSystemAction: (SystemAction) -> Void
 	private let onTextTool: (TextToolRequest) -> Void
+	private let onDeveloperAction: (DeveloperAction) -> Void
 
 	init(
 		configStore: ConfigStore,
@@ -40,7 +41,8 @@ struct MicroSidebarBuilder {
 		onNetwork: @escaping (NetworkRequest) -> Void = { _ in },
 		onInspectPort: @escaping (PortBinding) -> Void = { _ in },
 		onSystemAction: @escaping (SystemAction) -> Void = { _ in },
-		onTextTool: @escaping (TextToolRequest) -> Void = { _ in }
+		onTextTool: @escaping (TextToolRequest) -> Void = { _ in },
+		onDeveloperAction: @escaping (DeveloperAction) -> Void = { _ in }
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
@@ -60,11 +62,13 @@ struct MicroSidebarBuilder {
 		self.onInspectPort = onInspectPort
 		self.onSystemAction = onSystemAction
 		self.onTextTool = onTextTool
+		self.onDeveloperAction = onDeveloperAction
 	}
 
 	func buildActions(
 		for item: LauncherItem,
 		editShell: @escaping (String) -> Void = { _ in },
+		browseGit: @escaping (LauncherItem) -> Void = { _ in },
 		dismissPanel: @escaping () -> Void
 	) -> [MicroSidebarAction] {
 		var rawActions: [MicroSidebarAction] = []
@@ -518,7 +522,7 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool, .developer:
 				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
 				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
@@ -529,6 +533,9 @@ struct MicroSidebarBuilder {
 					icon: symbolIcon("doc.on.doc"), shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
 					executePrimary(item: item, dismissPanel: dismissPanel)
 				})
+			case .whichResult(let url):
+				rawActions.append(copyPathAction(for: url))
+				rawActions.append(revealAction(for: url, dismissPanel: dismissPanel))
 			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:
@@ -562,6 +569,13 @@ struct MicroSidebarBuilder {
 				onNetwork(.http(method: "GET", url: url))
 			})
 		}
+		if [.application, .file, .directory].contains(item.kind), item.url?.isFileURL == true {
+			rawActions.append(MicroSidebarAction(id: "git-context", title: "Inspect Git Worktree",
+				subtitle: nil, icon: symbolIcon("point.3.connected.trianglepath.dotted"), shortcutNumber: nil,
+				shortcutHint: "⌘⇧G", section: .actions) {
+				browseGit(item)
+			})
+		}
 
 		// Order actions by SidebarSection.allCases so flat keyboard navigation matches visual groups
 		let orderedActions = SidebarSection.allCases.flatMap { section in
@@ -574,6 +588,7 @@ struct MicroSidebarBuilder {
 			let hasDedicatedAppShortcut = action.id.hasPrefix("app-hide:")
 				|| action.id.hasPrefix("app-quit:")
 				|| action.id.hasPrefix("app-force-quit:")
+				|| action.id == "git-context"
 			let number: Int?
 			if !hasDedicatedAppShortcut && nextNumber <= 9 {
 				number = nextNumber
@@ -728,6 +743,11 @@ struct MicroSidebarBuilder {
 			case .copyToolText(let result, _):
 				let copied = alternativeApps.copyString(result)
 				feedback.show(copied ? "Copied to the clipboard." : "Riff-Raff couldn’t copy the result.")
+			case .developer(let action):
+				onDeveloperAction(action)
+			case .whichResult(let url):
+				let copied = alternativeApps.copyString(url.path)
+				feedback.show(copied ? "Path copied to the clipboard." : "Riff-Raff couldn’t copy the path.")
 			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:

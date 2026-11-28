@@ -174,6 +174,13 @@ struct HelpView: View {
 				bullet("Set Shortcut names in Settings → General → macOS Shortcuts.")
 				bullet("@hidden activates Finder and needs a front Finder window. macOS may prompt for Finder Automation access on first use. Finder determines whether the visibility change affects other windows.")
 			}
+			helpCard("Developer Tools") {
+				shortcutRow("@git [status|diff|log|branches] [path]", "Inspect the nearest worktree. A bare command selects status in the configured shell directory.")
+				shortcutRow("⌘⇧G", "Inspect the worktree for a selected app, file or folder. Escape returns to that result after closing the drawer.")
+				shortcutRow("@ssh [destination]", "Connect to a selected SSH alias or [user@]host[:port] in Terminal. Omit the destination to browse Riff-Raff’s SSH history.")
+				shortcutRow("@which <executable>", "Find the first match in the configured PATH. Copy its path or reveal it in Finder.")
+				shortcutRow("@man [section] <page>", "Read and copy a local manual page in the output drawer.")
+			}
 
 		case .keywordsAndWorkflows:
 			topicHeader("Keywords, Clipboard & Workflows", subtitle: "Automate web searches, shell templates, and multi-step pipelines.")

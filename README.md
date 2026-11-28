@@ -117,3 +117,14 @@ Press Return to run a tool. Select a file in search results or the path browser 
 | `@diff <file>` | Open a unified diff of a UTF-8 file and clipboard text. Each side can be up to 256 KiB and 2,000 lines. |
 
 Omit the input to use clipboard text with URL, JSON, or timestamp conversions. Conversion results are skipped by Riff-Raff’s clipboard history.
+
+### Developer tools
+
+| Command | Action |
+| --- | --- |
+| `@git [status\|diff\|log\|branches] [path]` | Inspect the nearest local worktree with Git. A bare command uses the configured shell directory and selects status. Use **Open Terminal** for other Git operations. |
+| `@ssh [destination]` | Open the explicitly selected destination in Terminal with OpenSSH. Accepts an SSH alias or `[user@]host[:port]`. Without an argument, shows hosts and ports previously opened by Riff-Raff. |
+| `@which <executable>` | Show the first executable in the configured PATH, with **Copy Path** and **Reveal in Finder** actions. |
+| `@man [section] <page>` | Open a local manual page in the drawer and use **Copy** to copy the text. |
+
+Press `⌘⇧G` on an app, file or folder to inspect its Git worktree. After closing the drawer, press Escape to return to the original result.

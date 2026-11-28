@@ -82,6 +82,11 @@ final class QueryRouter {
 		query = "@file "
 	}
 
+	func searchGit(for url: URL) {
+		contextTarget = ("git", url)
+		query = "@git "
+	}
+
 	func displayPortBindings(_ bindings: [PortBinding]) {
 		guard Self.command(in: query) == "ports" else { return }
 		portBindings = bindings
@@ -119,15 +124,24 @@ final class QueryRouter {
 		_ = shellIndex()
 	}
 
-	private func shellIndex() -> [ShellCommandService.Executable] {
-		let directory = shellDirectory ?? configStore.config.resolvedShellWorkingDirectory()
+	private func shellIndex(directory: URL? = nil) -> [ShellCommandService.Executable] {
+		let directory = directory ?? shellDirectory ?? configStore.config.resolvedShellWorkingDirectory()
 		let paths = configStore.config.resolvedCommandPathDirectories().map {
 			URL(fileURLWithPath: $0, isDirectory: true, relativeTo: directory).standardizedFileURL.path
 		}
 		return shellCommands.index(for: paths) { [weak self] in
-			guard let self, case .shellCommand = self.mode else { return }
-			self.refresh()
+			guard let self else { return }
+			switch self.mode {
+			case .shellCommand: self.refresh()
+			case .internalCommand(let input) where Self.internalParts(input).name == "which": self.refresh()
+			default: break
+			}
 		}
+	}
+
+	private func whichExecutable(_ name: String) -> (url: URL?, loading: Bool) {
+		let index = shellIndex(directory: configStore.config.resolvedShellWorkingDirectory())
+		return (index.first { $0.name == name }?.url, shellCommands.isScanning)
 	}
 
 	func completeShell(selectedItem: LauncherItem?) -> String? {
@@ -624,6 +638,12 @@ final class QueryRouter {
 			if results != toolItems { results = toolItems }
 			return
 		}
+		if let toolItems = DeveloperToolQuery.items(command: name, argument: argument,
+			directory: configStore.config.resolvedShellWorkingDirectory(), selectedTarget: contextTarget?.url,
+			history: usageTracker.recentSSHDestinations(limit: configStore.config.maxResults), which: whichExecutable(argument)) {
+			if results != toolItems { results = toolItems }
+			return
+		}
 		if let toolItems = ConversionToolQuery.items(command: name, argument: argument,
 			directory: configStore.config.resolvedShellWorkingDirectory(),
 			selectedFile: contextTarget?.command == "file" ? contextTarget?.url : nil) {
@@ -795,7 +815,8 @@ final class QueryRouter {
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
-		] + (ConversionToolQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands + TextToolQuery.commands).map { command in
+		] + (ConversionToolQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands +
+			TextToolQuery.commands + DeveloperToolQuery.commands).map { command in
 			("internal:\(command.name)", command.name, .searchInternal(command.name),
 			 "@\(command.name) — \(command.title)", command.hint, command.symbol)
 		}

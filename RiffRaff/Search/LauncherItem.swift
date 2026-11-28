@@ -25,6 +25,8 @@ enum UtilityAction: Equatable {
 	case system(SystemAction)
 	case textTool(TextToolRequest)
 	case copyToolText(String, colour: ColourValue?)
+	case developer(DeveloperAction)
+	case whichResult(URL)
 	case showProcesses
 	case invalidPreferences
 	case hideOthers

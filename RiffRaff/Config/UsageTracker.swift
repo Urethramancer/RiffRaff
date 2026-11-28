@@ -66,6 +66,15 @@ final class UsageTracker {
 		return executables
 	}
 
+	func recentSSHDestinations(limit: Int) -> [SSHDestination] {
+		let recorded = records.filter { $0.key.hasPrefix("ssh:") && $0.value.count > 0 }
+		return Array(Self.ordered(recorded, frequent: false).lazy.compactMap { entry -> SSHDestination? in
+			let name = String(entry.key.dropFirst("ssh:".count))
+			guard let destination = SSHDestination(name), destination.user == nil else { return nil }
+			return destination
+		}.prefix(max(0, limit)))
+	}
+
 	static func ordered(_ records: [String: Record], frequent: Bool) -> [(key: String, value: Record)] {
 		records.sorted { lhs, rhs in
 			if frequent, lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }

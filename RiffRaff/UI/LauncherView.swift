@@ -362,7 +362,8 @@ struct LauncherView: View {
 			return
 		}
 
-		sidebarActions = sidebarBuilder.buildActions(for: item, editShell: editShellHistory) {
+		sidebarActions = sidebarBuilder.buildActions(for: item, editShell: editShellHistory,
+			browseGit: { _ = browseGit(for: $0) }) {
 			onDismiss(false)
 		}
 		if resetSidebarFocus || selectedSidebarIndex >= sidebarActions.count {
@@ -399,6 +400,20 @@ struct LauncherView: View {
 	private func editShellHistory(_ executable: String) {
 		enterShell(in: configStore.config.resolvedShellWorkingDirectory(),
 			command: ShellCommandService.historyCommand(for: executable))
+	}
+
+	@discardableResult
+	private func browseGit(for item: LauncherItem) -> Bool {
+		guard [.application, .file, .directory].contains(item.kind), let url = item.url, url.isFileURL else { return false }
+		beginContext(for: item, url: url, search: queryRouter.searchGit)
+		return true
+	}
+
+	private func beginContext(for item: LauncherItem, url: URL, search: (URL) -> Void) {
+		feedback.show(nil)
+		contextOrigin = (queryRouter.query, item.id)
+		restoredSelectionID = nil
+		search(url)
 	}
 
 	private func clearShellContext() {
@@ -537,19 +552,17 @@ struct LauncherView: View {
 			onFinderFolder: { targetFinderFolder() },
 			onBrowseWorkflows: {
 				guard let item = selectedItem, item.kind == .file || item.kind == .directory, let url = item.url else { return false }
-				feedback.show(nil)
-				contextOrigin = (queryRouter.query, item.id)
-				restoredSelectionID = nil
-				queryRouter.searchWorkflows(for: url)
+				beginContext(for: item, url: url, search: queryRouter.searchWorkflows)
 				return true
 			},
 			onBrowseFileTools: {
 				guard let item = selectedItem, item.kind == .file, let url = item.url else { return false }
-				feedback.show(nil)
-				contextOrigin = (queryRouter.query, item.id)
-				restoredSelectionID = nil
-				queryRouter.searchFileTools(for: url)
+				beginContext(for: item, url: url, search: queryRouter.searchFileTools)
 				return true
+			},
+			onBrowseGit: {
+				guard let item = selectedItem else { return false }
+				return browseGit(for: item)
 			},
 			onCommandDigit: { digit in
 				guard !feedback.isConfirmation else { return true }
