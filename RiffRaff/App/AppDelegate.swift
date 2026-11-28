@@ -223,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		let window = NSWindow(contentViewController: hosting)
 		window.title = "Riff-Raff Help"
 		window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-		window.setContentSize(NSSize(width: 720, height: 500))
+		window.setContentSize(NSSize(width: 800, height: 580))
 		window.center()
 
 		let controller = NSWindowController(window: window)
