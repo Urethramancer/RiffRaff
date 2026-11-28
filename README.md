@@ -50,3 +50,7 @@ Regenerate the images from the actual launcher views using sample workflows, a c
 ```sh
 ./Scripts/screenshots.sh
 ```
+
+## Licence
+
+Riff-Raff is released under the [MIT licence](LICENSE).
