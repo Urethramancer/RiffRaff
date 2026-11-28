@@ -22,6 +22,7 @@ enum UtilityAction: Equatable {
 	case conversion(ConversionRequest)
 	case network(NetworkRequest)
 	case inspectPort(PortBinding)
+	case system(SystemAction)
 	case showProcesses
 	case invalidPreferences
 	case hideOthers
@@ -58,6 +59,7 @@ struct LauncherItem: Identifiable, Equatable {
 	let matchClass: Int
 	let icon: NSImage
 	let isExcluded: Bool
+	let details: String?
 
 	init(
 		id: String,
@@ -69,7 +71,8 @@ struct LauncherItem: Identifiable, Equatable {
 		score: Double,
 		icon: NSImage,
 		isExcluded: Bool = false,
-		matchClass: Int = 1
+		matchClass: Int = 1,
+		details: String? = nil
 	) {
 		self.id = id
 		self.kind = kind
@@ -81,6 +84,7 @@ struct LauncherItem: Identifiable, Equatable {
 		self.matchClass = matchClass
 		self.icon = icon
 		self.isExcluded = isExcluded
+		self.details = details
 	}
 
 	nonisolated static func ranksBefore(_ lhs: LauncherItem, _ rhs: LauncherItem) -> Bool {
@@ -99,6 +103,7 @@ struct LauncherItem: Identifiable, Equatable {
 			&& lhs.score == rhs.score
 			&& lhs.matchClass == rhs.matchClass
 			&& lhs.isExcluded == rhs.isExcluded
+			&& lhs.details == rhs.details
 	}
 }
 

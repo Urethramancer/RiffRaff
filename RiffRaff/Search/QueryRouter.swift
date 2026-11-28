@@ -14,6 +14,7 @@ final class QueryRouter {
 			}
 			if command != "process" { portInspection = nil }
 			if command != "ports" && portInspection == nil { portBindings = nil }
+			if command != systemSnapshot?.command.rawValue { systemSnapshot = nil }
 			if query != oldValue { onQueryChange?() }
 			scheduleUpdate()
 		}
@@ -46,6 +47,7 @@ final class QueryRouter {
 	private var processSampleAvailable: Bool?
 	private var portBindings: [PortBinding]?
 	private var portInspection: (query: String, port: PortBinding)?
+	private var systemSnapshot: (command: SystemList, value: SystemSnapshot)?
 	var onQueryChange: (() -> Void)?
 
 	init(
@@ -83,6 +85,17 @@ final class QueryRouter {
 	func displayPortBindings(_ bindings: [PortBinding]) {
 		guard Self.command(in: query) == "ports" else { return }
 		portBindings = bindings
+		refresh()
+	}
+
+	func displaySystemSnapshot(_ snapshot: SystemSnapshot, for list: SystemList) {
+		guard Self.command(in: query) == list.rawValue else { return }
+		systemSnapshot = (list, snapshot)
+		refresh()
+	}
+
+	func resetSystemSnapshot() {
+		systemSnapshot = nil
 		refresh()
 	}
 
@@ -601,6 +614,11 @@ final class QueryRouter {
 			if results != toolItems { results = toolItems }
 			return
 		}
+		if let toolItems = SystemToolQuery.items(command: name, argument: argument, snapshot: systemSnapshot?.value,
+			mappings: configStore.config.macOSShortcuts) {
+			if results != toolItems { results = toolItems }
+			return
+		}
 		if let toolItems = ConversionToolQuery.items(command: name, argument: argument,
 			directory: configStore.config.resolvedShellWorkingDirectory(),
 			selectedFile: contextTarget?.command == "file" ? contextTarget?.url : nil) {
@@ -714,7 +732,8 @@ final class QueryRouter {
 			}
 			guard let score else { return nil }
 			return LauncherItem(id: snapshot.id, kind: .systemProcess(snapshot), title: snapshot.name,
-				subtitle: "PID \(snapshot.identity.pid)  •  \(snapshot.readings)", url: nil, uti: nil, score: score, icon: icon)
+				subtitle: "PID \(snapshot.identity.pid)  •  \(snapshot.readings)", url: nil, uti: nil, score: score,
+				icon: icon, details: snapshot.details)
 		}
 		if items.isEmpty {
 			let title = switch processSampleAvailable {
@@ -771,7 +790,7 @@ final class QueryRouter {
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
-		] + (ConversionToolQuery.commands + NetworkToolQuery.commands).map { command in
+		] + (ConversionToolQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands).map { command in
 			("internal:\(command.name)", command.name, .searchInternal(command.name),
 			 "@\(command.name) — \(command.title)", command.hint, command.symbol)
 		}

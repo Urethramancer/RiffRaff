@@ -6,19 +6,26 @@ import Observation
 final class LauncherFeedback {
 	private(set) var message: String?
 	private(set) var isConfirmation = false
+	private(set) var confirmationTitle: String?
 	var isTargetingFinder = false
+	var shortcutOperation: UUID?
 	private(set) var isTrackingExit = false
 	private var confirmation: (() -> Void)?
+	private var cancelConfirmation: (() -> Void)?
 	private var cancelOperation: (() -> Void)?
 	private var revision = UUID()
 
 	func show(_ message: String?) {
+		let cancel = cancelConfirmation
+		cancelConfirmation = nil
 		revision = UUID()
 		self.message = message
 		isConfirmation = false
+		confirmationTitle = nil
 		isTrackingExit = false
 		confirmation = nil
 		cancelOperation = nil
+		cancel?()
 	}
 
 	func showProgress(_ message: String, cancel: @escaping () -> Void) {
@@ -33,15 +40,19 @@ final class LauncherFeedback {
 		return true
 	}
 
-	func confirm(_ message: String, action: @escaping () -> Void) {
-		show(message + "\nReturn to confirm  •  Esc to cancel")
+	func confirm(_ message: String, title: String? = nil, cancel: (() -> Void)? = nil, action: @escaping () -> Void) {
+		let instruction = title.map { "Return to \($0)  •  Esc to revert" } ?? "Return to confirm  •  Esc to cancel"
+		show(message + "\n" + instruction)
 		isConfirmation = true
+		confirmationTitle = title
 		confirmation = action
+		cancelConfirmation = cancel
 	}
 
 	@discardableResult
 	func submitConfirmation() -> Bool {
 		guard let action = confirmation else { return false }
+		cancelConfirmation = nil
 		show(nil)
 		action()
 		return true

@@ -431,6 +431,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var searchFieldScalePercent: Int
 	var confirmAppQuit: Bool
 	var confirmAppForceQuit: Bool
+	var macOSShortcuts: [String: String]
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -451,7 +452,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		uiScalePercent: Int = 100,
 		searchFieldScalePercent: Int = 100,
 		confirmAppQuit: Bool = true,
-		confirmAppForceQuit: Bool = true
+		confirmAppForceQuit: Bool = true,
+		macOSShortcuts: [String: String] = [:]
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -472,6 +474,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.searchFieldScalePercent = Self.clampedUIScalePercent(searchFieldScalePercent)
 		self.confirmAppQuit = confirmAppQuit
 		self.confirmAppForceQuit = confirmAppForceQuit
+		self.macOSShortcuts = macOSShortcuts
 	}
 
 	init(from decoder: Decoder) throws {
@@ -498,6 +501,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		searchFieldScalePercent = Self.clampedUIScalePercent(rawFieldScale)
 		confirmAppQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppQuit) ?? defaults.confirmAppQuit
 		confirmAppForceQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppForceQuit) ?? defaults.confirmAppForceQuit
+		macOSShortcuts = try container.decodeIfPresent([String: String].self, forKey: .macOSShortcuts) ?? [:]
 	}
 
 	static let supportedUIScalePercents: [Int] = [100, 125, 150, 175, 200, 225, 250]

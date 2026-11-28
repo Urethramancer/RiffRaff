@@ -144,13 +144,19 @@ struct LauncherView: View {
 	}
 
 	private func feedbackBanner(_ message: String) -> some View {
-		ScrollView {
-			Text(message)
-				.font(.system(size: 12 * scale, weight: feedback.isConfirmation ? .semibold : .regular))
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 16 * scale)
-				.padding(.vertical, 8 * scale)
-				.textSelection(.enabled)
+		HStack {
+			ScrollView {
+				Text(message)
+					.font(.system(size: 12 * scale, weight: feedback.isConfirmation ? .semibold : .regular))
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.horizontal, 16 * scale)
+					.padding(.vertical, 8 * scale)
+					.textSelection(.enabled)
+			}
+			if let title = feedback.confirmationTitle {
+				Button(title) { _ = feedback.submitConfirmation() }
+					.padding(.trailing, 16 * scale)
+			}
 		}
 		.frame(maxHeight: min(CGFloat(message.split(separator: "\n").count) * 18 + 20, 100) * scale)
 		.background(Color.accentColor.opacity(0.09))
@@ -281,8 +287,8 @@ struct LauncherView: View {
 						}
 						.padding(.horizontal, 4 * scale)
 
-						if case .systemProcess(let snapshot) = item.kind {
-							Text(snapshot.details)
+						if let details = item.details {
+							Text(details)
 								.font(.system(size: 11 * scale))
 								.frame(maxWidth: .infinity, alignment: .leading)
 								.textSelection(.enabled)

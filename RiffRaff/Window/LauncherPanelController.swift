@@ -156,7 +156,8 @@ final class LauncherPanelController: NSObject, NSWindowDelegate {
 			// when macOS transfers focus to another app as the target exits.
 			return
 		}
-		guard !feedback.isTargetingFinder && !commandRunner.isRunning && !QuickLookController.shared.isVisible else { return }
+		guard !feedback.isTargetingFinder && feedback.shortcutOperation == nil &&
+			!commandRunner.isRunning && !QuickLookController.shared.isVisible else { return }
 		hide(restorePreviousApp: false)
 	}
 

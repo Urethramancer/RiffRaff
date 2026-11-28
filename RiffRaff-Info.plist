@@ -19,7 +19,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>$(INFOPLIST_KEY_LSApplicationCategoryType)</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Riff-Raff reads the front Finder window’s folder to run shell commands there.</string>
+	<string>Riff-Raff checks the front Finder window for shell commands and the configured Hidden Files shortcut.</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

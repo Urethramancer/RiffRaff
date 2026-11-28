@@ -162,6 +162,18 @@ struct HelpView: View {
 				bullet("Press Return to run a diagnostic and Escape to cancel it.")
 				bullet("Use Preview HTTP Response in the sidebar for a keyword link or HTTP(S) clipboard entry.")
 			}
+			helpCard("macOS Controls and Health") {
+				shortcutRow("@disk [filter]", "List volume capacity, free space and mount paths")
+				shortcutRow("@memory", "Show physical, wired and compressed memory, the latest pressure event and the largest processes by resident memory")
+				shortcutRow("@battery", "Show power source, charge, charging state, estimated runtime and available battery health or cycle count")
+				shortcutRow("@eject [filter]", "Select a removable or ejectable volume, then confirm the ejection")
+				shortcutRow("@displays [filter]", "Preview a mode. Choose Keep within 15 seconds or press Escape to restore the previous mode. Use Displays Settings for mirrored configurations.")
+				shortcutRow("@audio [input|output] [filter]", "Select the default input or output device")
+				shortcutRow("@lock, @desktop, @hidden", "Run the corresponding Shortcut mapped in General Settings")
+				shortcutRow("@dark, @light, @focus [name|off]", "Run the corresponding appearance or Focus Shortcut")
+				bullet("Set Shortcut names in Settings → General → macOS Shortcuts.")
+				bullet("@hidden activates Finder and needs a front Finder window. macOS may prompt for Finder Automation access on first use. Finder determines whether the visibility change affects other windows.")
+			}
 
 		case .keywordsAndWorkflows:
 			topicHeader("Keywords, Clipboard & Workflows", subtitle: "Automate web searches, shell templates, and multi-step pipelines.")

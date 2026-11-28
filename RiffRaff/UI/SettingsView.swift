@@ -184,6 +184,8 @@ private struct GeneralSettingsTab: View {
 				)
 			}
 
+			MacShortcutsSettings(configStore: configStore)
+
 			Section("Configuration File") {
 				LabeledContent("Path") {
 					Text(configStore.configFileURL.path)

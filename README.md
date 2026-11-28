@@ -78,6 +78,20 @@ Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` reque
 
 Press Return on a diagnostic to run it. Press Escape to cancel a diagnostic in progress. Keyword links and HTTP(S) clipboard entries offer **Preview HTTP Response** in the sidebar.
 
+### macOS controls and health
+
+| Command | Action |
+| --- | --- |
+| `@disk [filter]` | Show mounted volumes, their mount paths, capacity and free space. |
+| `@memory` | Show physical, wired and compressed memory, the latest pressure event and the five largest processes by resident memory. |
+| `@battery` | Show power source, charge, charging state, estimated runtime or time to full, and available battery health and cycle count. |
+| `@eject [filter]` | Select a removable or ejectable volume, then confirm to eject it. |
+| `@displays [filter]` | Inspect current resolutions and preview other display modes. Choose **Keep** within 15 seconds to apply for this session. Escape restores the previous mode. |
+| `@audio [input\|output] [filter]` | Select a default input or output. Defaults to output. |
+| `@lock`, `@desktop`, `@hidden`, `@dark`, `@light`, `@focus [name\|off]` | Run an existing macOS Shortcut by its mapping in **Settings → General → macOS Shortcuts**. Unmapped commands open setup. |
+
+For `@hidden`, Riff-Raff activates Finder and checks for a front Finder window before running the mapped Shortcut. The first check may prompt for Finder Automation access. Finder determines whether the visibility change also affects other windows.
+
 ### Workflows
 
 Run a keyword workflow with Return or find it with `@workflow [filter]`. For a file or folder, use the sidebar or press `⌘⇧W` to search workflows for the selected result. Escape restores the original search and selection. Use **Preview Workflow** in the sidebar to inspect the ordered steps, resolved values and shell directories, and failure policies. Values that depend on earlier shell output are marked as pending.

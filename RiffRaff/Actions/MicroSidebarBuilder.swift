@@ -19,6 +19,7 @@ struct MicroSidebarBuilder {
 	private let onConversion: (ConversionRequest) -> Void
 	private let onNetwork: (NetworkRequest) -> Void
 	private let onInspectPort: (PortBinding) -> Void
+	private let onSystemAction: (SystemAction) -> Void
 
 	init(
 		configStore: ConfigStore,
@@ -36,7 +37,8 @@ struct MicroSidebarBuilder {
 		onSearchInternal: @escaping (String) -> Void = { _ in },
 		onConversion: @escaping (ConversionRequest) -> Void = { _ in },
 		onNetwork: @escaping (NetworkRequest) -> Void = { _ in },
-		onInspectPort: @escaping (PortBinding) -> Void = { _ in }
+		onInspectPort: @escaping (PortBinding) -> Void = { _ in },
+		onSystemAction: @escaping (SystemAction) -> Void = { _ in }
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
@@ -54,6 +56,7 @@ struct MicroSidebarBuilder {
 		self.onConversion = onConversion
 		self.onNetwork = onNetwork
 		self.onInspectPort = onInspectPort
+		self.onSystemAction = onSystemAction
 	}
 
 	func buildActions(
@@ -512,7 +515,7 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system:
 				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
 				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
@@ -710,6 +713,8 @@ struct MicroSidebarBuilder {
 				onNetwork(request)
 			case .inspectPort(let port):
 				onInspectPort(port)
+			case .system(let action):
+				onSystemAction(action)
 			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:
