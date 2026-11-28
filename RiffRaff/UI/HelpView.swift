@@ -62,7 +62,7 @@ struct HelpView: View {
 		case .overview:
 			topicHeader("Getting Started with Riff-Raff", subtitle: "Keyboard-first macOS launcher, path browser, and command runner.")
 			helpCard("Core Shortcuts") {
-				shortcutRow("⌥ Space", "Show or hide Riff-Raff from anywhere (configurable in Settings → General)")
+				shortcutRow("⌥ Space", "Show or hide Riff-Raff from anywhere. Settings → General also accepts a function key on its own.")
 				shortcutRow("↑ / ↓", "Move selection through results or sidebar actions")
 				shortcutRow("↩", "Run the primary action for the selected item")
 				shortcutRow("Tab / →", "Focus the micro-sidebar (or complete paths / ! commands)")

@@ -4,7 +4,7 @@ A fast, keyboard-first macOS launcher inspired by Alfred, built in Swift and Swi
 
 ## Features
 
-- **Global Hotkey (`⌥ Space`)** — Summon Riff-Raff from anywhere (customisable in Settings).
+- **Global Hotkey (`⌥ Space`)** — Summon Riff-Raff from anywhere. Set a key combination or a standalone function key such as `F4` in Settings → General.
 - **Application & Alias Search** — Fuzzy-matches installed apps across standard and custom folders (such as Unity editors), including bundle aliases and acronyms. Exact and prefix matches come first, with frequency and recency helping order results within each match class.
 - **Steam Library Discovery** — Automatically reads Steam `libraryfolders.vdf` and `appmanifest_*.acf` manifests so installed Steam games launch through Steam. Each game shares one result with its indexed app bundle, including searches by bundle alias.
 - **Path Exclusions (`⌘.`)** — Hides noisy paths such as Xcode `DerivedData` and `Build/Products` debug builds by default; press `⌘.` inside the launcher to toggle visibility when needed.

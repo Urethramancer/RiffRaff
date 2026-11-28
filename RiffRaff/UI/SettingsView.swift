@@ -258,11 +258,7 @@ private struct HotKeyRecorderButton: View {
 				stopRecording()
 				return nil
 			}
-			let carbonMods = HotKeyShortcut.carbonModifiers(from: flags)
-			guard carbonMods != 0 else {
-				return nil // Require at least one modifier key
-			}
-			let updated = HotKeyShortcut(keyCode: UInt32(event.keyCode), modifiers: carbonMods)
+			guard let updated = HotKeyShortcut.recording(keyCode: UInt32(event.keyCode), flags: flags) else { return nil }
 			stopRecording()
 			onChange(updated)
 			return nil

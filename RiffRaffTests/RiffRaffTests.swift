@@ -1,3 +1,4 @@
+import Carbon
 import Foundation
 import UniformTypeIdentifiers
 import XCTest
@@ -5,6 +6,19 @@ import XCTest
 
 @MainActor
 final class RiffRaffTests: XCTestCase {
+	func testGlobalHotkeyRecordingAcceptsStandaloneFunctionKeys() throws {
+		let f4 = try XCTUnwrap(HotKeyShortcut.recording(keyCode: UInt32(kVK_F4), flags: []))
+		XCTAssertEqual(f4.modifiers, 0)
+		XCTAssertEqual(f4.displayString, "F4")
+		XCTAssertEqual(HotKeyShortcut.recording(keyCode: UInt32(kVK_F4), flags: .function), f4)
+		XCTAssertEqual(HotKeyShortcut.recording(keyCode: UInt32(kVK_F20), flags: [])?.displayString, "F20")
+		XCTAssertEqual(HotKeyShortcut.recording(keyCode: UInt32(kVK_F4), flags: [.command, .function])?.displayString, "⌘ F4")
+		XCTAssertEqual(try JSONDecoder().decode(HotKeyShortcut.self, from: JSONEncoder().encode(f4)), f4)
+		XCTAssertNil(HotKeyShortcut.recording(keyCode: UInt32(kVK_ANSI_A), flags: []))
+		XCTAssertNil(HotKeyShortcut.recording(keyCode: UInt32(kVK_Space), flags: []))
+		XCTAssertEqual(HotKeyShortcut.recording(keyCode: UInt32(kVK_Space), flags: .option), .defaultHotKey)
+	}
+
 	func testFuzzyMatcherOrdering() {
 		let exact = FuzzyMatcher.score(query: "Safari", candidate: "Safari")
 		let prefix = FuzzyMatcher.score(query: "Saf", candidate: "Safari")
