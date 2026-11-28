@@ -16,12 +16,7 @@ enum ConversionToolQuery {
 		let first = parts.first?.lowercased() ?? ""
 		let remainder = parts.count > 1 ? String(parts[1]) : ""
 		func fileSource(_ value: String) -> ConversionRequest.Source? {
-			guard !value.isEmpty else { return nil }
-			let quoted = value.count >= 2 && (value.first == "\"" || value.first == "'") && value.last == value.first
-			let path = quoted ? String(value.dropFirst().dropLast()) : value
-			guard !path.isEmpty else { return nil }
-			let expanded = (path as NSString).expandingTildeInPath
-			return .file(URL(fileURLWithPath: expanded, relativeTo: directory()).standardizedFileURL)
+			fileURL(for: value, relativeTo: directory()).map(ConversionRequest.Source.file)
 		}
 		func source(_ value: String) -> ConversionRequest.Source {
 			value.isEmpty ? .clipboard : .text(value)
@@ -55,12 +50,21 @@ enum ConversionToolQuery {
 		case "file":
 			guard let selectedFile else { return [hint("Select a file and press ⌘⇧E to open File Tools.")] }
 			let operations: [ConversionRequest.Operation] = [.sha256, .sha512, .base64Encode, .base64Decode]
-			let matching = operations.filter { argument.isEmpty || FuzzyMatcher.score(query: argument, candidate: $0.title) != nil }
-			return matching.isEmpty ? [hint("Filter by SHA-256, SHA-512, Encode Base64, or Decode Base64.")]
-				: matching.map { item($0, source: .file(selectedFile)) }
+			let available = operations.map { item($0, source: .file(selectedFile)) } + [TextToolQuery.diffItem(selectedFile)]
+			let matching = available.filter { argument.isEmpty || FuzzyMatcher.score(query: argument, candidate: $0.title) != nil }
+			return matching.isEmpty ? [hint("Filter by SHA-256, SHA-512, Encode Base64, Decode Base64, or Diff.")] : matching
 		default:
 			return nil
 		}
+	}
+
+	static func fileURL(for value: String, relativeTo directory: @autoclosure () -> URL) -> URL? {
+		guard !value.isEmpty else { return nil }
+		let quoted = value.count >= 2 && (value.first == "\"" || value.first == "'") && value.last == value.first
+		let path = quoted ? String(value.dropFirst().dropLast()) : value
+		guard !path.isEmpty, !path.utf8.contains(0) else { return nil }
+		let expanded = (path as NSString).expandingTildeInPath
+		return URL(fileURLWithPath: expanded, relativeTo: directory()).standardizedFileURL
 	}
 
 	private static func item(_ operation: ConversionRequest.Operation, source: ConversionRequest.Source) -> LauncherItem {

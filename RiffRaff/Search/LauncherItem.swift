@@ -23,6 +23,8 @@ enum UtilityAction: Equatable {
 	case network(NetworkRequest)
 	case inspectPort(PortBinding)
 	case system(SystemAction)
+	case textTool(TextToolRequest)
+	case copyToolText(String, colour: ColourValue?)
 	case showProcesses
 	case invalidPreferences
 	case hideOthers

@@ -189,18 +189,23 @@ struct HelpView: View {
 				bullet("A failure stops the workflow unless the step enables Continue after failure. The final status still reports the failure.")
 			}
 		case .textAndFiles:
-			topicHeader("Text & File Tools", subtitle: "Press Return to convert and copy the result.")
+			topicHeader("Text & File Tools", subtitle: "Press Return to run the selected tool.")
 			helpCard("Text") {
 				shortcutRow("@uuid", "Generate and copy a UUID, then replace the command with it")
 				shortcutRow("@urlencode [decode] [text]", "Encode or decode a URL component. Spaces encode as %20.")
 				shortcutRow("@json [format|compact] [JSON]", "Indent JSON or remove extra whitespace")
 				shortcutRow("@timestamp [value]", "Convert UNIX seconds to an ISO 8601 UTC time, or convert an ISO 8601 date and time or YYYY-MM-DD date to UNIX seconds")
+				shortcutRow("@password [length|cN]", "Copy a concealed password. Defaults to 20 characters. Use c5 for five random words joined by hyphens.")
+				shortcutRow("@color or @colour <value>", "Show a swatch and copy HEX, RGB or HSL separately")
+				shortcutRow("@convert <value> <from> to <to>", "Convert temperature, length, mass, volume or speed")
+				shortcutRow("@regex [icu|ere] <pattern>", "Test clipboard text and show matches and capture groups. Defaults to ICU.")
 				bullet("With no typed input, URL, JSON, and timestamp tools use clipboard text.")
 			}
 			helpCard("Files") {
 				shortcutRow("⌘⇧E", "Open File Tools for the selected file. Escape returns to the original search.")
 				shortcutRow("@hash [sha256|sha512] <file>", "Copy a file hash. SHA-256 is the default.")
 				shortcutRow("@base64 [encode|decode] <file>", "Encode a file to Base64 text or decode a Base64 file to text or binary data")
+				shortcutRow("@diff <file>", "Open a unified diff against clipboard text. Also available in ⌘⇧E File Tools.")
 				bullet("Relative file paths use the shell working directory. Conversion results are skipped by clipboard history.")
 			}
 		}

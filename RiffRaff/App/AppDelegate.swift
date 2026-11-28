@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	)
 	private(set) lazy var pathBrowser = PathBrowserService(usageTracker: usageTracker)
 	private lazy var operations = LauncherOperations(feedback: feedback, drawer: commandRunner)
+	private lazy var textTools = TextToolController(feedback: feedback, operations: operations)
 	private lazy var systemTools = SystemToolController(config: configStore, router: queryRouter,
 		feedback: feedback, operations: operations,
 		dismiss: { [weak self] in self?.panelController.hide(restorePreviousApp: false) },
@@ -78,6 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		},
 		onSystemAction: { [weak self] action in
 			self?.systemTools.perform(action)
+		},
+		onTextTool: { [weak self] request in
+			self?.textTools.perform(request)
 		}
 	)
 

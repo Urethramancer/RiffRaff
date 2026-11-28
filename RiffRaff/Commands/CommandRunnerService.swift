@@ -134,7 +134,10 @@ final class CommandRunnerService {
 		}
 	}
 
-	func showPreview(title: String, workingDirectory: URL?, output: String, headers: String? = nil, copyOutput: (() -> Void)? = nil) {
+	func showPreview(
+		title: String, workingDirectory: URL?, output: String, headers: String? = nil,
+		verbatim: Bool = false, copyOutput: (() -> Void)? = nil
+	) {
 		copyPreviewOutput = copyOutput
 		setPreviewHeaders(headers)
 		drawerOwner = UUID()
@@ -145,7 +148,7 @@ final class CommandRunnerService {
 		canRerun = false
 		activeCommand = title
 		self.workingDirectory = workingDirectory
-		outputText = Self.sanitizeTerminalOutput(output)
+		outputText = verbatim ? output : Self.sanitizeTerminalOutput(output)
 		exitCode = nil
 		duration = nil
 	}

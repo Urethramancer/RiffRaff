@@ -287,6 +287,15 @@ struct LauncherView: View {
 						}
 						.padding(.horizontal, 4 * scale)
 
+						if case .utility(.copyToolText(_, let colour?)) = item.kind {
+							RoundedRectangle(cornerRadius: 6 * scale)
+								.fill(Color(.sRGB, red: Double(colour.red) / 255, green: Double(colour.green) / 255,
+									blue: Double(colour.blue) / 255, opacity: Double(colour.alpha) / 255))
+								.frame(height: 42 * scale)
+								.overlay(RoundedRectangle(cornerRadius: 6 * scale).strokeBorder(.secondary.opacity(0.25)))
+								.accessibilityLabel("Colour swatch")
+								.padding(.horizontal, 4 * scale)
+						}
 						if let details = item.details {
 							Text(details)
 								.font(.system(size: 11 * scale))

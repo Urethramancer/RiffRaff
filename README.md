@@ -100,7 +100,7 @@ Shell steps support an optional `workingDirectory` relative to the workflow’s 
 
 ### Text and file tools
 
-Press Return to convert and copy a result. Select a file in search results or the path browser and press `⌘⇧E` to find its hash and Base64 actions. Close the output drawer and press Escape to return to that file. Relative paths in typed commands use the configured shell working directory.
+Press Return to run a tool. Select a file in search results or the path browser and press `⌘⇧E` to find its hash, Base64 and diff actions. Close the output drawer and press Escape to return to that file. Relative paths in typed commands use the configured shell working directory.
 
 | Command | Action |
 | --- | --- |
@@ -110,5 +110,10 @@ Press Return to convert and copy a result. Select a file in search results or th
 | `@urlencode [decode] [text]` | Percent-encode a URL component or decode its percent escapes. |
 | `@json [format\|compact] [JSON]` | Indent JSON or remove whitespace outside strings. |
 | `@timestamp [value]` | Convert UNIX seconds to ISO 8601 UTC time, or convert an ISO 8601 timestamp or `YYYY-MM-DD` UTC date to UNIX seconds. |
+| `@password [length\|cN]` | Copy a concealed, transient password. Defaults to 20 characters. Use `@password 12` for 12 characters or `@password c5` for five random dictionary words joined by hyphens. |
+| `@color <value>`, `@colour <value>` | Inspect a colour swatch and copy HEX, RGB or HSL separately. |
+| `@convert <value> <from> to <to>` | Convert temperature, length, mass, volume or speed. Try `@convert 100 km to miles`. |
+| `@regex [icu\|ere] <pattern>` | Test the first 64 KiB of clipboard text and show up to 100 matches with capture groups. Defaults to ICU. |
+| `@diff <file>` | Open a unified diff of a UTF-8 file and clipboard text. Each side can be up to 256 KiB and 2,000 lines. |
 
 Omit the input to use clipboard text with URL, JSON, or timestamp conversions. Conversion results are skipped by Riff-Raff’s clipboard history.

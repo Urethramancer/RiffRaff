@@ -20,6 +20,7 @@ struct MicroSidebarBuilder {
 	private let onNetwork: (NetworkRequest) -> Void
 	private let onInspectPort: (PortBinding) -> Void
 	private let onSystemAction: (SystemAction) -> Void
+	private let onTextTool: (TextToolRequest) -> Void
 
 	init(
 		configStore: ConfigStore,
@@ -38,7 +39,8 @@ struct MicroSidebarBuilder {
 		onConversion: @escaping (ConversionRequest) -> Void = { _ in },
 		onNetwork: @escaping (NetworkRequest) -> Void = { _ in },
 		onInspectPort: @escaping (PortBinding) -> Void = { _ in },
-		onSystemAction: @escaping (SystemAction) -> Void = { _ in }
+		onSystemAction: @escaping (SystemAction) -> Void = { _ in },
+		onTextTool: @escaping (TextToolRequest) -> Void = { _ in }
 	) {
 		self.configStore = configStore
 		self.alternativeApps = alternativeApps
@@ -57,6 +59,7 @@ struct MicroSidebarBuilder {
 		self.onNetwork = onNetwork
 		self.onInspectPort = onInspectPort
 		self.onSystemAction = onSystemAction
+		self.onTextTool = onTextTool
 	}
 
 	func buildActions(
@@ -515,10 +518,15 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool:
 				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
 				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
+					executePrimary(item: item, dismissPanel: dismissPanel)
+				})
+			case .copyToolText:
+				rawActions.append(MicroSidebarAction(id: "copy:" + item.id, title: "Copy \(item.title)", subtitle: nil,
+					icon: symbolIcon("doc.on.doc"), shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
 					executePrimary(item: item, dismissPanel: dismissPanel)
 				})
 			case .showProcesses, .invalidPreferences, .informational:
@@ -715,6 +723,11 @@ struct MicroSidebarBuilder {
 				onInspectPort(port)
 			case .system(let action):
 				onSystemAction(action)
+			case .textTool(let request):
+				onTextTool(request)
+			case .copyToolText(let result, _):
+				let copied = alternativeApps.copyString(result)
+				feedback.show(copied ? "Copied to the clipboard." : "Riff-Raff couldn’t copy the result.")
 			case .showProcesses, .invalidPreferences, .informational:
 				break
 			case .clearClipboardHistory:

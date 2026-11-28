@@ -40,9 +40,13 @@ final class LauncherOperations {
 		}
 	}
 
-	func preview(title: String, body: String, headers: String? = nil, directory: URL? = nil, owner: UUID?) {
+	func preview(
+		title: String, body: String, headers: String? = nil, directory: URL? = nil,
+		verbatim: Bool = false, owner: UUID?, copyOutput: (() -> Void)? = nil
+	) {
 		guard drawer.drawerOwner == owner, !drawer.isRunning else { return }
-		drawer.showPreview(title: title, workingDirectory: directory, output: body, headers: headers)
+		drawer.showPreview(title: title, workingDirectory: directory, output: body, headers: headers,
+			verbatim: verbatim, copyOutput: copyOutput)
 	}
 
 	func cancel() {

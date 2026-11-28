@@ -619,6 +619,11 @@ final class QueryRouter {
 			if results != toolItems { results = toolItems }
 			return
 		}
+		if let toolItems = TextToolQuery.items(command: name, argument: argument, rawQuery: self.query,
+			directory: configStore.config.resolvedShellWorkingDirectory()) {
+			if results != toolItems { results = toolItems }
+			return
+		}
 		if let toolItems = ConversionToolQuery.items(command: name, argument: argument,
 			directory: configStore.config.resolvedShellWorkingDirectory(),
 			selectedFile: contextTarget?.command == "file" ? contextTarget?.url : nil) {
@@ -790,7 +795,7 @@ final class QueryRouter {
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
-		] + (ConversionToolQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands).map { command in
+		] + (ConversionToolQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands + TextToolQuery.commands).map { command in
 			("internal:\(command.name)", command.name, .searchInternal(command.name),
 			 "@\(command.name) — \(command.title)", command.hint, command.symbol)
 		}
