@@ -125,23 +125,16 @@ struct SearchSettingsTab: View {
 			}
 
 			Section("Web Search") {
-				TextField("Search URL", text: Binding(
-					get: { configStore.config.webSearchTemplate },
+				Toggle("Use Default Search Engine", isOn: Binding(
+					get: { configStore.config.webSearchEnabled },
 					set: {
-						configStore.config.webSearchTemplate = $0
+						configStore.config.webSearchEnabled = $0
 						configStore.save()
 					}
 				))
-				.font(.body.monospaced())
-				Text("Include {query} for the search terms. Clear the field to turn web search off.")
+				Text("Reorder search engines in Keywords. The top engine is the default.")
 					.font(.caption)
 					.foregroundStyle(.secondary)
-				if !configStore.config.webSearchTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-					KeywordRule.webSearchURL(template: configStore.config.webSearchTemplate, query: "example") == nil {
-					Text("Enter an HTTP or HTTPS search URL containing {query}.")
-						.font(.caption)
-						.foregroundStyle(.red)
-				}
 			}
 
 			Section("Search Input History") {

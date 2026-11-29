@@ -128,6 +128,8 @@ nonisolated struct KeywordRule: Codable, Identifiable, Equatable, Sendable {
 	var browserBundleID: String?
 	var arguments: [String]
 	var runInTerminal: Bool
+	var searchQuery: String? = nil
+	var showInSidebar: Bool? = nil
 
 	init(
 		id: UUID = UUID(),
@@ -137,7 +139,9 @@ nonisolated struct KeywordRule: Codable, Identifiable, Equatable, Sendable {
 		template: String,
 		browserBundleID: String? = nil,
 		arguments: [String] = [],
-		runInTerminal: Bool = false
+		runInTerminal: Bool = false,
+		searchQuery: String? = nil,
+		showInSidebar: Bool? = nil
 	) {
 		self.id = id
 		self.keyword = keyword
@@ -147,6 +151,8 @@ nonisolated struct KeywordRule: Codable, Identifiable, Equatable, Sendable {
 		self.browserBundleID = browserBundleID
 		self.arguments = arguments
 		self.runInTerminal = runInTerminal
+		self.searchQuery = searchQuery
+		self.showInSidebar = showInSidebar
 	}
 
 	private static let queryValueAllowed: CharacterSet = {
@@ -159,18 +165,61 @@ nonisolated struct KeywordRule: Codable, Identifiable, Equatable, Sendable {
 	func expandedTarget(rawQuery: String) -> String {
 		let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 		let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowed) ?? trimmed
-		return template
+		return targetTemplate
 			.replacingOccurrences(of: "{query}", with: encoded)
 			.replacingOccurrences(of: "{raw}", with: trimmed)
 	}
 
-	/// Returns a browser-search URL from a template with an encoded query placeholder.
+	var targetTemplate: String {
+		guard actionKind == .urlTemplate, let searchQuery else { return template }
+		let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+		let parameters = query.hasPrefix("?") ? query.dropFirst() : query[...]
+		return template.trimmingCharacters(in: .whitespacesAndNewlines) + "?" + parameters
+	}
+
+	var searchFields: (url: String, query: String)? {
+		guard actionKind == .urlTemplate else { return nil }
+		if let searchQuery { return (template, searchQuery) }
+		guard let separator = template.firstIndex(of: "?"), !template.contains("#") else { return nil }
+		let url = String(template[..<separator])
+		let query = String(template[template.index(after: separator)...])
+		guard !Self.hasSearchPlaceholder(url), Self.hasSearchPlaceholder(query),
+			Self.webSearchURL(template: template, query: "example") != nil else { return nil }
+		return (url, query)
+	}
+
+	var isSearchEngine: Bool {
+		actionKind == .urlTemplate && (searchQuery != nil || Self.webSearchURL(template: template, query: "example") != nil)
+	}
+
+	var displayTitle: String {
+		if !title.isEmpty { return title }
+		if let host = searchURL(for: "example")?.host { return "Search \(host)" }
+		return keyword.isEmpty ? "New Keyword" : keyword
+	}
+
+	func searchURL(for terms: String) -> URL? {
+		guard actionKind == .urlTemplate else { return nil }
+		if let searchQuery {
+			guard !keyword.isEmpty, keyword.allSatisfy(\.isLetter),
+				!template.contains("?"), !template.contains("#"), !Self.hasSearchPlaceholder(template),
+				Self.hasSearchPlaceholder(searchQuery) else { return nil }
+		}
+		return Self.webSearchURL(template: targetTemplate, query: terms)
+	}
+
+	private static func hasSearchPlaceholder(_ template: String) -> Bool {
+		template.contains("{query}") || template.contains("{raw}")
+	}
+
+	/// Returns a browser-search URL with the configured query placeholders filled in.
 	static func webSearchURL(template: String, query: String) -> URL? {
 		let template = template.trimmingCharacters(in: .whitespacesAndNewlines)
 		let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard template.contains("{query}"), !query.isEmpty,
+		guard hasSearchPlaceholder(template), !query.isEmpty,
 			let encoded = query.addingPercentEncoding(withAllowedCharacters: queryValueAllowed),
-			let target = URLComponents(string: template.replacingOccurrences(of: "{query}", with: encoded)),
+			let target = URLComponents(string: template.replacingOccurrences(of: "{query}", with: encoded)
+				.replacingOccurrences(of: "{raw}", with: query)),
 			let host = target.host, !host.isEmpty,
 			target.user == nil, target.password == nil,
 			["http", "https"].contains(target.scheme?.lowercased() ?? "") else { return nil }
@@ -446,11 +495,11 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var confirmAppQuit: Bool
 	var confirmAppForceQuit: Bool
 	var macOSShortcuts: [String: String]
-	var webSearchTemplate: String
+	var webSearchEnabled: Bool
 	var inputHistoryLimit: Int
 
 	static let defaultWebSearchTemplate = "https://duckduckgo.com/?q={query}"
-	static let defaultInputHistoryLimit = 10
+	static let defaultInputHistoryLimit = 50
 	static let inputHistoryLimits = 0...50
 
 	init(
@@ -474,7 +523,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		confirmAppQuit: Bool = true,
 		confirmAppForceQuit: Bool = true,
 		macOSShortcuts: [String: String] = [:],
-		webSearchTemplate: String = RiffRaffConfig.defaultWebSearchTemplate,
+		webSearchEnabled: Bool = true,
 		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit
 	) {
 		self.hotKey = hotKey
@@ -497,7 +546,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.confirmAppQuit = confirmAppQuit
 		self.confirmAppForceQuit = confirmAppForceQuit
 		self.macOSShortcuts = macOSShortcuts
-		self.webSearchTemplate = webSearchTemplate
+		self.webSearchEnabled = webSearchEnabled
 		self.inputHistoryLimit = Self.clampedInputHistoryLimit(inputHistoryLimit)
 	}
 
@@ -526,10 +575,43 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		confirmAppQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppQuit) ?? defaults.confirmAppQuit
 		confirmAppForceQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppForceQuit) ?? defaults.confirmAppForceQuit
 		macOSShortcuts = try container.decodeIfPresent([String: String].self, forKey: .macOSShortcuts) ?? [:]
-		webSearchTemplate = try container.decodeIfPresent(String.self, forKey: .webSearchTemplate) ?? defaults.webSearchTemplate
+		let legacy = try decoder.container(keyedBy: LegacySearchKey.self)
+		let legacyTemplate = try legacy.decodeIfPresent(String.self, forKey: .webSearchTemplate)
+		if let enabled = try container.decodeIfPresent(Bool.self, forKey: .webSearchEnabled) {
+			webSearchEnabled = enabled
+		} else {
+			let template = legacyTemplate ?? Self.defaultWebSearchTemplate
+			webSearchEnabled = KeywordRule.webSearchURL(template: template, query: "example") != nil
+			if webSearchEnabled && (!keywords.isEmpty || legacyTemplate != nil) {
+				Self.placeLegacySearchFirst(template, in: &keywords)
+			}
+		}
 		inputHistoryLimit = Self.clampedInputHistoryLimit(
 			try container.decodeIfPresent(Int.self, forKey: .inputHistoryLimit) ?? defaults.inputHistoryLimit
 		)
+	}
+
+	private enum LegacySearchKey: String, CodingKey { case webSearchTemplate }
+
+	private static func placeLegacySearchFirst(_ template: String, in rules: inout [KeywordRule]) {
+		if let match = rules.firstIndex(where: { $0.actionKind == .urlTemplate && $0.targetTemplate == template }) {
+			let rule = rules.remove(at: match)
+			rules.insert(rule, at: 0)
+		} else {
+			let taken = Set(rules.map { $0.keyword.lowercased() })
+			var keyword = "web"
+			while taken.contains(keyword) { keyword += "x" }
+			let host = KeywordRule.webSearchURL(template: template, query: "example")?.host ?? "Web"
+			rules.insert(KeywordRule(keyword: keyword, title: "Search \(host)", actionKind: .urlTemplate, template: template), at: 0)
+		}
+	}
+
+	var searchEngines: [KeywordRule] {
+		keywords.filter { $0.searchURL(for: "example") != nil }
+	}
+
+	var defaultSearchEngine: KeywordRule? {
+		webSearchEnabled ? searchEngines.first : nil
 	}
 
 	static func clampedInputHistoryLimit(_ value: Int) -> Int {
@@ -628,16 +710,16 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		],
 		keywords: [
 			KeywordRule(
-				keyword: "g",
-				title: "Search Google",
-				actionKind: .urlTemplate,
-				template: "https://www.google.com/search?q={query}"
-			),
-			KeywordRule(
 				keyword: "d",
 				title: "Search DuckDuckGo",
 				actionKind: .urlTemplate,
 				template: defaultWebSearchTemplate
+			),
+			KeywordRule(
+				keyword: "g",
+				title: "Search Google",
+				actionKind: .urlTemplate,
+				template: "https://www.google.com/search?q={query}"
 			),
 			KeywordRule(
 				keyword: "you",

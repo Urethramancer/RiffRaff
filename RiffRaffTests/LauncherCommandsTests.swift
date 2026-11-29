@@ -4,11 +4,13 @@ import XCTest
 
 @MainActor
 final class LauncherCommandsTests: XCTestCase {
-	func testWebSearchIsLastAndUsesTheConfiguredTemplate() throws {
+	func testWebSearchDefaultsToFirstEngineAndPreservesCalculator() throws {
 		let temporary = try temporaryDirectory()
 		defer { try? FileManager.default.removeItem(at: temporary) }
 		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
-		config.config.webSearchTemplate = "https://search.example.invalid/?q={query}"
+		let engine = KeywordRule(keyword: "web", title: "Search Fixture", actionKind: .urlTemplate,
+			template: "https://search.example.invalid/", searchQuery: "?q={query}")
+		config.config.keywords.insert(engine, at: 0)
 		config.config.maxResults = 2
 		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
 		let spotlight = SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true)
@@ -34,7 +36,7 @@ final class LauncherCommandsTests: XCTestCase {
 		XCTAssertNil(router.webSearchResult)
 		XCTAssertEqual(router.results.first?.url?.absoluteString, "https://duckduckgo.com/?q=brave%20latest")
 
-		config.config.webSearchTemplate = ""
+		config.config.webSearchEnabled = false
 		router.query = "2 + 2"
 		XCTAssertEqual(router.results.count, 1)
 		XCTAssertNil(router.webSearchResult)
@@ -62,14 +64,57 @@ final class LauncherCommandsTests: XCTestCase {
 
 	func testWebSearchAndInputHistorySettingsDecodeLegacyConfig() throws {
 		let legacy = try JSONDecoder().decode(RiffRaffConfig.self, from: Data(#"{"keywords":[]}"#.utf8))
-		XCTAssertEqual(legacy.webSearchTemplate, RiffRaffConfig.defaultWebSearchTemplate)
-		XCTAssertEqual(legacy.inputHistoryLimit, 10)
+		XCTAssertEqual(legacy.inputHistoryLimit, 50)
 		XCTAssertTrue(legacy.keywords.isEmpty)
 		let disabled = try JSONDecoder().decode(RiffRaffConfig.self, from: Data(#"{"webSearchTemplate":"","inputHistoryLimit":-2}"#.utf8))
-		XCTAssertEqual(disabled.webSearchTemplate, "")
+		XCTAssertFalse(disabled.webSearchEnabled)
 		XCTAssertEqual(disabled.inputHistoryLimit, 0)
+		let custom = try JSONDecoder().decode(RiffRaffConfig.self,
+			from: Data(#"{"webSearchTemplate":"https://fixture.example/?find={query}","inputHistoryLimit":10}"#.utf8))
+		XCTAssertEqual(custom.defaultSearchEngine?.searchFields?.query, "find={query}")
+		XCTAssertEqual(custom.defaultSearchEngine?.searchFields?.url, "https://fixture.example/")
+		XCTAssertEqual(custom.inputHistoryLimit, 10)
+		let reloaded = try JSONDecoder().decode(RiffRaffConfig.self, from: JSONEncoder().encode(custom))
+		XCTAssertEqual(reloaded.defaultSearchEngine, custom.defaultSearchEngine)
 		XCTAssertNil(KeywordRule.webSearchURL(template: "file:///tmp/{query}", query: "fixture"))
 		XCTAssertNil(KeywordRule.webSearchURL(template: "https://search.example.invalid/", query: "fixture"))
+	}
+
+	func testWebSearchRanksAheadOfWeakMatchesAndKeepsStrongLocalMatchesFirst() {
+		let engine = RiffRaffConfig.defaultConfig.searchEngines[0]
+		let web = LauncherItem(id: "web", kind: .utility(.webSearch(rule: engine, terms: "fixture", url: URL(string: "https://fixture.example")!)),
+			title: "Search", subtitle: "", url: nil, uti: nil, score: 0, icon: NSImage())
+		let weak = LauncherItem(id: "weak", kind: .file, title: "Notes on the fixture", subtitle: "", url: nil,
+			uti: nil, score: 450, icon: NSImage(), matchClass: 1)
+		let exact = LauncherItem(id: "exact", kind: .directory, title: "Fixture", subtitle: "", url: nil,
+			uti: nil, score: 1000, icon: NSImage(), matchClass: 3)
+		let acronym = LauncherItem(id: "acronym", kind: .application, title: "Visual Studio Code", subtitle: "",
+			url: nil, uti: nil, score: 670, icon: NSImage())
+		XCTAssertEqual(QueryRouter.orderSearchResults([weak], web: web, terms: "fixture", limit: 2).map(\.id), ["web", "weak"])
+		XCTAssertEqual(QueryRouter.orderSearchResults([exact, weak], web: web, terms: "fixture", limit: 2).map(\.id), ["exact", "weak"])
+		XCTAssertEqual(QueryRouter.orderSearchResults([acronym], web: web, terms: "vsc", limit: 2).map(\.id), ["acronym", "web"])
+	}
+
+	func testSearchSidebarUsesEngineOrderAndSkipsHiddenRules() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
+		var engines = config.config.searchEngines
+		engines.swapAt(0, 2)
+		engines[0].showInSidebar = false
+		config.config.keywords = engines
+		XCTAssertEqual(config.config.defaultSearchEngine?.keyword, "you")
+		let restored = try JSONDecoder().decode(RiffRaffConfig.self, from: JSONEncoder().encode(config.config))
+		XCTAssertEqual(restored.searchEngines, engines)
+		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
+		let sidebar = MicroSidebarBuilder(configStore: config, alternativeApps: AlternativeAppsService(),
+			commandRunner: CommandRunnerService(), usageTracker: history)
+		let item = LauncherItem(id: "web", kind: .utility(.webSearch(rule: engines[0], terms: "fixture",
+			url: try XCTUnwrap(engines[0].searchURL(for: "fixture")))), title: "Search", subtitle: "",
+			url: nil, uti: nil, score: 0, icon: NSImage())
+		let actions = sidebar.buildActions(for: item, webSearchTerms: "fixture", dismissPanel: {})
+		XCTAssertEqual(actions.map(\.title), Array(engines.dropFirst().map(\.displayTitle)))
+		XCTAssertEqual(actions.map(\.shortcutNumber), [1, 2, 3])
 	}
 
 	func testInputHistoryBoundsRecallAndRestoresTheDraft() {

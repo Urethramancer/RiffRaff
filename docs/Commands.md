@@ -15,18 +15,18 @@ Path browsing shows live summaries of file types. Settings → Keywords lets you
 
 ## Web search and keywords
 
-Type search terms and press **⌘↩** to open a search in the macOS default browser. The **Search the web** result appears below other matches when there is space. **Settings → Search → Web Search** starts with DuckDuckGo. Set a different HTTP(S) template containing `{query}` or clear the template to disable general web search.
+Type search terms and press **Return**. Exact, prefix and acronym matches for local apps, files and folders take precedence. Otherwise Return uses the top search engine. **⌘↩** uses that engine directly. Use **Settings → Search → Web Search** to turn off general web search.
 
-In **Settings → Keywords**, add or edit a rule with **Action Kind → URL Template**. Choose **Default Browser** or an installed browser and set the template. Riff-Raff percent-encodes the text after the keyword where the template uses `{query}`.
+In **Settings → Keywords**, add or edit a rule with **Action Kind → URL Template**. Enter a keyword using letters, the HTTP(S) URL, and the query portion that follows `?`. Use `{query}` for encoded terms or `{raw}` for literal text. Choose **System Default Browser** or an installed browser. Drag the engines into order. The first valid engine is the default. Enable **Show in Sidebar** on the engines you want to use with **⌘1–⌘9**.
 
-| Type | Keyword | Example template |
-| --- | --- | --- |
-| `d brave latest` | `d` | `https://duckduckgo.com/?q={query}` |
-| `you ferrets` | `you` | `https://www.youtube.com/results?search_query={query}` |
+| Type | Keyword | URL | Query after `?` |
+| --- | --- | --- | --- |
+| `d brave latest` | `d` | `https://duckduckgo.com/` | `q={query}` |
+| `you ferrets` | `you` | `https://www.youtube.com/results` | `search_query={query}` |
 
 New configurations include both rules. On an existing configuration, add `you` if it is missing and select the browser you want for YouTube.
 
-From an empty launcher, press **↑** to recall submitted searches and commands. Press **⌥↑** to start from a draft. Press **↓** or **⌥↓** to move forward and restore the draft. The **Search Input History** limit defaults to 10 under **Settings → Search**. Set it to 0 to turn recall off. History lasts until Riff-Raff quits.
+From an empty launcher, press **↑** to recall submitted searches and commands. Press **⌥↑** to start from a draft. Press **↓** or **⌥↓** to move forward and restore the draft. The **Search Input History** limit defaults to 50 under **Settings → Search**. Set it to 0 to turn recall off. History lasts until Riff-Raff quits.
 
 ## Shell and directory commands
 

@@ -286,21 +286,33 @@ private struct KeywordsSettingsTab: View {
 						HStack {
 							Text(rule.keyword)
 								.font(.system(.body, design: .monospaced).bold())
-							Text(rule.title)
+							Text(rule.displayTitle)
 								.foregroundStyle(.secondary)
 								.lineLimit(1)
+							if configStore.config.defaultSearchEngine?.id == rule.id {
+								Text("Default").font(.caption).foregroundStyle(.secondary)
+							}
 						}
 						.tag(rule.id)
 					}
+					.onMove { source, destination in
+						configStore.config.keywords.move(fromOffsets: source, toOffset: destination)
+						configStore.save()
+					}
 				}
+				Text("Drag to reorder search engines.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.padding(.horizontal, 6)
 
 				HStack {
 					Button {
 						let newRule = KeywordRule(
 							keyword: "new",
-							title: "New Keyword",
+							title: "",
 							actionKind: .urlTemplate,
-							template: "https://example.com/?q={query}"
+							template: "",
+							searchQuery: ""
 						)
 						configStore.config.keywords.append(newRule)
 						configStore.save()
@@ -358,7 +370,10 @@ private struct KeywordRuleEditor: View {
 
 	var body: some View {
 		Form {
-			TextField("Keyword", text: $rule.keyword)
+			TextField("Keyword", text: Binding(
+				get: { rule.keyword },
+				set: { rule.keyword = rule.isSearchEngine ? String($0.filter(\.isLetter)) : $0 }
+			))
 				.font(.body.monospaced())
 			TextField("Title", text: $rule.title)
 
@@ -368,10 +383,26 @@ private struct KeywordRuleEditor: View {
 				}
 			}
 
-			TextField("Template ({query} encoded, {raw} literal)", text: $rule.template)
-				.font(.body.monospaced())
-
 			if rule.actionKind == .urlTemplate {
+				if let fields = rule.searchFields {
+					searchFields(url: fields.url, query: fields.query)
+				} else if !rule.isSearchEngine {
+					searchFields(url: rule.template, query: "")
+				} else {
+					TextField("URL Template", text: $rule.template)
+						.font(.body.monospaced())
+				}
+				if rule.isSearchEngine {
+					Toggle("Show in Sidebar", isOn: Binding(
+						get: { rule.showInSidebar != false },
+						set: { rule.showInSidebar = $0 }
+					))
+					if rule.searchURL(for: "example") == nil {
+						Text("Enter a keyword using letters, an HTTP(S) URL and a query containing {query} or {raw}.")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
+				}
 				Picker(
 					"Browser",
 					selection: Binding(
@@ -384,6 +415,9 @@ private struct KeywordRuleEditor: View {
 						Text(browser.name).tag(browser.bundleID)
 					}
 				}
+			} else {
+				TextField("Template ({query} encoded, {raw} literal)", text: $rule.template)
+					.font(.body.monospaced())
 			}
 
 			TextField(
@@ -404,6 +438,26 @@ private struct KeywordRuleEditor: View {
 			}
 		}
 		.formStyle(.grouped)
+	}
+
+	private func searchFields(url: String, query: String) -> some View {
+		Group {
+			TextField("URL", text: Binding(
+				get: { url },
+				set: {
+					rule.template = $0
+					if !query.isEmpty { rule.searchQuery = query }
+				}
+			))
+			TextField("Query after ?", text: Binding(
+				get: { query },
+				set: {
+					rule.template = url
+					rule.searchQuery = $0
+				}
+			), prompt: Text("q={query}"))
+		}
+		.font(.body.monospaced())
 	}
 }
 

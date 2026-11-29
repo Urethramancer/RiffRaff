@@ -10,7 +10,7 @@ enum SettingsTab: String, CaseIterable {
 /// Built-in utility or inline calculation action.
 enum UtilityAction: Equatable {
 	case calculator(expression: String, result: String)
-	case webSearch(URL)
+	case webSearch(rule: KeywordRule, terms: String, url: URL)
 	case openSettings(SettingsTab)
 	case openHelp
 	case quitApp
@@ -142,6 +142,7 @@ enum QueryMode: Equatable {
 
 /// Logical grouping inside the micro-sidebar.
 enum SidebarSection: String, CaseIterable {
+	case searchEngines = "Search Engines"
 	case directoryCommands = "Directory Commands"
 	case workflows = "Workflows"
 	case commands = "Commands"

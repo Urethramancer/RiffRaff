@@ -270,7 +270,10 @@ final class SpotlightSearchService {
 
 		fileObservers = [finishObserver]
 		activeFileQuery = mdQuery
-		mdQuery.start()
+		if !mdQuery.start() {
+			stopFileQuery()
+			completion([])
+		}
 	}
 
 	func stopFileQuery() {

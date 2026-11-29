@@ -67,6 +67,7 @@ struct MicroSidebarBuilder {
 
 	func buildActions(
 		for item: LauncherItem,
+		webSearchTerms: String? = nil,
 		editShell: @escaping (String) -> Void = { _ in },
 		browseGit: @escaping (LauncherItem) -> Void = { _ in },
 		dismissPanel: @escaping () -> Void
@@ -334,7 +335,7 @@ struct MicroSidebarBuilder {
 			rawActions.append(
 				MicroSidebarAction(
 					id: "kw-exec:\(rule.id.uuidString)",
-					title: "Run \(rule.title)",
+					title: "Run \(rule.displayTitle)",
 					subtitle: expandedTarget,
 					icon: item.icon,
 					shortcutNumber: nil,
@@ -522,6 +523,8 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
+			case .webSearch where webSearchTerms != nil:
+				break // Search engine visibility is handled by the configured sidebar list.
 			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool, .developer, .webSearch:
 				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
 				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
@@ -553,6 +556,17 @@ struct MicroSidebarBuilder {
 						dismissPanel()
 					}
 				)
+			}
+		}
+
+		if let terms = webSearchTerms {
+			for engine in configStore.config.searchEngines where engine.showInSidebar != false {
+				guard let url = engine.searchURL(for: terms) else { continue }
+				rawActions.append(MicroSidebarAction(id: "web-engine:\(engine.id)", title: engine.displayTitle,
+					subtitle: url.host, icon: symbolIcon("globe"), shortcutNumber: nil, shortcutHint: nil, section: .searchEngines) {
+					executeKeyword(rule: engine, rawArgument: terms, expandedTarget: url.absoluteString, overrideBrowserID: nil)
+					dismissPanel()
+				})
 			}
 		}
 
@@ -707,8 +721,8 @@ struct MicroSidebarBuilder {
 			case .calculator(_, let result):
 				alternativeApps.copyString(result)
 				dismissPanel()
-			case .webSearch(let url):
-				alternativeApps.open(url)
+			case .webSearch(let rule, let terms, let url):
+				executeKeyword(rule: rule, rawArgument: terms, expandedTarget: url.absoluteString, overrideBrowserID: nil)
 				dismissPanel()
 			case .openSettings(let tab):
 				onOpenSettings(tab)

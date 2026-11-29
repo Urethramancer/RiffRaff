@@ -15,6 +15,8 @@ struct LauncherView: View {
 	let onOpenSettings: () -> Void
 
 	@State private var selectedResultIndex: Int = 0
+	@State private var selectedResultManually = false
+	@State private var pendingSearchSubmit: String?
 	@State private var isSidebarFocused: Bool = false
 	@State private var selectedSidebarIndex: Int = 0
 	@State private var sidebarActions: [MicroSidebarAction] = []
@@ -87,10 +89,11 @@ struct LauncherView: View {
 			let currentQuery = queryRouter.query
 			let sameQuery = currentQuery == lastQuery
 			lastQuery = currentQuery
+			if !sameQuery { selectedResultManually = false }
 			let previousID = oldResults.indices.contains(selectedResultIndex) ? oldResults[selectedResultIndex].id : nil
 			let defaultedToWeb: Bool
-			if oldResults.count == 1, case .utility(.webSearch) = oldResults[0].kind {
-				defaultedToWeb = !isSidebarFocused
+			if let first = oldResults.first, case .utility(.webSearch) = first.kind {
+				defaultedToWeb = !selectedResultManually && !isSidebarFocused
 			} else {
 				defaultedToWeb = false
 			}
@@ -110,7 +113,18 @@ struct LauncherView: View {
 			inputHistory.applyLimit(config.inputHistoryLimit)
 			syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false)
 		}
-		.onChange(of: queryRouter.query) { _, input in inputHistory.inputChanged(to: input) }
+		.onChange(of: queryRouter.query) { _, input in
+			inputHistory.inputChanged(to: input)
+			if pendingSearchSubmit != input { pendingSearchSubmit = nil }
+		}
+		.onChange(of: queryRouter.isSearchingSpotlight) { _, searching in
+			if !searching { completePendingSearch() }
+		}
+		.task(id: pendingSearchSubmit) {
+			guard pendingSearchSubmit != nil else { return }
+			try? await Task.sleep(for: .milliseconds(750))
+			if !Task.isCancelled { completePendingSearch() }
+		}
 		.onChange(of: feedback.message != nil) { _, _ in updateSize() }
 		.onReceive(NotificationCenter.default.publisher(for: .riffRaffDidShowLauncher)) { _ in
 			if queryRouter.query.isEmpty {
@@ -374,7 +388,7 @@ struct LauncherView: View {
 			return
 		}
 
-		sidebarActions = sidebarBuilder.buildActions(for: item, editShell: editShellHistory,
+		sidebarActions = sidebarBuilder.buildActions(for: item, webSearchTerms: queryRouter.webSearchTerms, editShell: editShellHistory,
 			browseGit: { _ = browseGit(for: $0) }) {
 			onDismiss(false)
 		}
@@ -392,24 +406,36 @@ struct LauncherView: View {
 		}
 	}
 
-	private func executePrimarySelected() {
+	private func executePrimarySelected(waitForLocalSearch: Bool = false) {
 		if feedback.submitConfirmation() { return }
 		if isSidebarFocused, sidebarActions.indices.contains(selectedSidebarIndex) {
 			performSidebarAction(sidebarActions[selectedSidebarIndex])
 			return
 		}
 		guard let item = selectedItem else { return }
+		if waitForLocalSearch, !selectedResultManually, queryRouter.isSearchingSpotlight,
+			case .utility(.webSearch) = item.kind {
+			pendingSearchSubmit = queryRouter.query
+			return
+		}
 		executeResult(item)
 	}
 
 	private func executeResult(_ item: LauncherItem) {
+		pendingSearchSubmit = nil
 		inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
 		sidebarBuilder.executePrimary(item: item, editShell: editShellHistory) {
 			onDismiss(false)
 		}
 	}
 
+	private func completePendingSearch() {
+		guard pendingSearchSubmit == queryRouter.query, let best = queryRouter.results.first else { return }
+		executeResult(best)
+	}
+
 	private func performSidebarAction(_ action: MicroSidebarAction) {
+		pendingSearchSubmit = nil
 		inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
 		action.perform()
 	}
@@ -427,6 +453,8 @@ struct LauncherView: View {
 	}
 
 	private func selectResult(at index: Int) {
+		pendingSearchSubmit = nil
+		selectedResultManually = true
 		selectedResultIndex = index
 		syncSelectionSideEffects(for: selectedItem)
 	}
@@ -552,7 +580,7 @@ struct LauncherView: View {
 				return false
 			},
 			onSubmit: {
-				executePrimarySelected()
+				executePrimarySelected(waitForLocalSearch: true)
 			},
 			onSearchWeb: {
 				guard !feedback.isConfirmation, let item = queryRouter.webSearchResult else { return }
@@ -561,6 +589,10 @@ struct LauncherView: View {
 			onHistoryBack: { recallOlderInput() },
 			onHistoryForward: { recallNewerInput() },
 			onCancel: {
+				if pendingSearchSubmit != nil {
+					pendingSearchSubmit = nil
+					return
+				}
 				if feedback.cancelProgress() {
 					return
 				} else if feedback.isConfirmation {

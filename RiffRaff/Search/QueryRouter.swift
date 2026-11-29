@@ -268,7 +268,7 @@ final class QueryRouter {
 		case .search:
 			let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 			let maxResults = max(0, config.maxResults)
-			let web = webSearchItem(for: trimmed, template: config.webSearchTemplate).map { [$0] } ?? []
+			let web = config.defaultSearchEngine.flatMap { webSearchItem(for: trimmed, engine: $0) }
 			let includeExcluded = showExcludedItems
 			let appMatches = spotlightService.searchApplications(
 				query: trimmed,
@@ -285,7 +285,7 @@ final class QueryRouter {
 				keywordHints + workflowItems + commandItems + calculatorItems(for: trimmed) + utilityItems(for: trimmed),
 				limit: maxResults
 			)
-			results = immediate.count < maxResults ? immediate + web : immediate
+			results = Self.orderSearchResults(immediate, web: web, terms: trimmed, limit: maxResults)
 
 			if trimmed.count >= 2 {
 				isSearchingSpotlight = true
@@ -302,7 +302,7 @@ final class QueryRouter {
 						guard let self, self.query == currentQuery else { return }
 						self.isSearchingSpotlight = false
 						let local = self.mergeAndSort(immediate, fileMatches, limit: maxResults)
-						self.results = local.count < maxResults ? local + web : local
+						self.results = Self.orderSearchResults(local, web: web, terms: trimmed, limit: maxResults)
 					}
 				}
 			}
@@ -310,15 +310,41 @@ final class QueryRouter {
 	}
 
 	var webSearchResult: LauncherItem? {
-		guard case .search = mode, configStore.config.maxResults > 0 else { return nil }
-		let terms = query.trimmingCharacters(in: .whitespacesAndNewlines)
-		return webSearchItem(for: terms, template: configStore.config.webSearchTemplate)
+		guard let webSearchTerms, configStore.config.maxResults > 0,
+			let engine = configStore.config.defaultSearchEngine else { return nil }
+		return webSearchItem(for: webSearchTerms, engine: engine)
 	}
 
-	private func webSearchItem(for query: String, template: String) -> LauncherItem? {
-		guard let url = KeywordRule.webSearchURL(template: template, query: query) else { return nil }
-		return LauncherItem(id: "web-search:\(query)", kind: .utility(.webSearch(url)),
-			title: "Search the web for “\(query)”", subtitle: "⌘↩  •  Default browser",
+	var webSearchTerms: String? {
+		guard case .search = mode else { return nil }
+		return query.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	static func orderSearchResults(_ local: [LauncherItem], web: LauncherItem?, terms: String, limit: Int) -> [LauncherItem] {
+		guard let web, limit > 0 else { return local }
+		if let best = local.first, prefersLocalResult(best, terms: terms) {
+			return local.count < limit ? local + [web] : local
+		}
+		return [web] + Array(local.prefix(limit - 1))
+	}
+
+	private static func prefersLocalResult(_ item: LauncherItem, terms: String) -> Bool {
+		switch item.kind {
+		case .application, .file, .directory, .steamGame:
+			return item.matchClass >= 2 || FuzzyMatcher.score(query: terms, candidate: item.title).map(FuzzyMatcher.isAcronym) == true
+		case .utility(.calculator):
+			return true
+		case .workflowAction:
+			return item.matchClass >= 2
+		default:
+			return false
+		}
+	}
+
+	private func webSearchItem(for query: String, engine: KeywordRule) -> LauncherItem? {
+		guard let url = engine.searchURL(for: query) else { return nil }
+		return LauncherItem(id: "web-search:\(engine.id):\(query)", kind: .utility(.webSearch(rule: engine, terms: query, url: url)),
+			title: "\(engine.displayTitle): \(query)", subtitle: "⌘↩  •  \(url.host ?? "Web Search")",
 			url: url, uti: nil, score: 0, icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage())
 	}
 
@@ -352,12 +378,14 @@ final class QueryRouter {
 			? "Type query after '\(rule.keyword) ' → \(browserLabel)\(argsSuffix)"
 			: "\(expanded)  •  \(browserLabel)\(argsSuffix)"
 
+		let invalid = rule.actionKind == .urlTemplate && rule.searchQuery != nil &&
+			rule.searchURL(for: argument.isEmpty ? "example" : argument) == nil
 		return LauncherItem(
 			id: "kw:\(rule.id.uuidString):\(argument)",
-			kind: .keywordAction(rule: rule, rawArgument: argument, expandedTarget: expanded),
-			title: argument.isEmpty ? rule.title : "\(rule.title): \(argument)",
-			subtitle: subtitle,
-			url: URL(string: expanded),
+			kind: invalid ? .utility(.informational) : .keywordAction(rule: rule, rawArgument: argument, expandedTarget: expanded),
+			title: argument.isEmpty ? rule.displayTitle : "\(rule.displayTitle): \(argument)",
+			subtitle: invalid ? "Check this search engine in Settings → Keywords." : subtitle,
+			url: invalid ? nil : URL(string: expanded),
 			uti: nil,
 			score: 1200.0 + usageTracker.scoreBonus(for: "keyword:\(rule.id)", now: now),
 			icon: icon,
@@ -368,7 +396,7 @@ final class QueryRouter {
 	private func matchingKeywordHints(query: String, rules: [KeywordRule]) -> [LauncherItem] {
 		let now = Date()
 		return rules.compactMap { rule in
-			guard let score = [rule.keyword, rule.title].compactMap({ FuzzyMatcher.score(query: query, candidate: $0) }).max() else {
+			guard let score = [rule.keyword, rule.displayTitle].compactMap({ FuzzyMatcher.score(query: query, candidate: $0) }).max() else {
 				return nil
 			}
 			var item = makeKeywordItem(rule: rule, argument: "", now: now)
