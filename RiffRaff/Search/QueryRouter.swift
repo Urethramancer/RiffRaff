@@ -268,6 +268,7 @@ final class QueryRouter {
 		case .search:
 			let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 			let maxResults = max(0, config.maxResults)
+			let web = webSearchItem(for: trimmed, template: config.webSearchTemplate).map { [$0] } ?? []
 			let includeExcluded = showExcludedItems
 			let appMatches = spotlightService.searchApplications(
 				query: trimmed,
@@ -284,7 +285,7 @@ final class QueryRouter {
 				keywordHints + workflowItems + commandItems + calculatorItems(for: trimmed) + utilityItems(for: trimmed),
 				limit: maxResults
 			)
-			results = immediate
+			results = immediate.count < maxResults ? immediate + web : immediate
 
 			if trimmed.count >= 2 {
 				isSearchingSpotlight = true
@@ -300,11 +301,25 @@ final class QueryRouter {
 					) { [weak self] fileMatches in
 						guard let self, self.query == currentQuery else { return }
 						self.isSearchingSpotlight = false
-						self.results = self.mergeAndSort(immediate, fileMatches, limit: maxResults)
+						let local = self.mergeAndSort(immediate, fileMatches, limit: maxResults)
+						self.results = local.count < maxResults ? local + web : local
 					}
 				}
 			}
 		}
+	}
+
+	var webSearchResult: LauncherItem? {
+		guard case .search = mode, configStore.config.maxResults > 0 else { return nil }
+		let terms = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		return webSearchItem(for: terms, template: configStore.config.webSearchTemplate)
+	}
+
+	private func webSearchItem(for query: String, template: String) -> LauncherItem? {
+		guard let url = KeywordRule.webSearchURL(template: template, query: query) else { return nil }
+		return LauncherItem(id: "web-search:\(query)", kind: .utility(.webSearch(url)),
+			title: "Search the web for “\(query)”", subtitle: "⌘↩  •  Default browser",
+			url: url, uti: nil, score: 0, icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage())
 	}
 
 	private func makeKeywordItem(rule: KeywordRule, argument: String, now: Date) -> LauncherItem {

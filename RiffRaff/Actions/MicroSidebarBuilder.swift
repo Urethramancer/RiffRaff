@@ -522,7 +522,7 @@ struct MicroSidebarBuilder {
 						runSystemUtility("/usr/bin/pmset", arguments: ["displaysleepnow"])
 					}
 				)
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool, .developer:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool, .developer, .webSearch:
 				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
 				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
@@ -706,6 +706,9 @@ struct MicroSidebarBuilder {
 			switch utility {
 			case .calculator(_, let result):
 				alternativeApps.copyString(result)
+				dismissPanel()
+			case .webSearch(let url):
+				alternativeApps.open(url)
 				dismissPanel()
 			case .openSettings(let tab):
 				onOpenSettings(tab)

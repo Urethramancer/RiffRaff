@@ -69,6 +69,8 @@ struct HelpView: View {
 				shortcutRow("←", "Return focus from the micro-sidebar to the results list")
 				shortcutRow("⌘ 1 – ⌘ 9", "Trigger numbered micro-sidebar actions directly")
 				shortcutRow("⌘ ,", "Open Riff-Raff Settings")
+				shortcutRow("⌘ ↩", "Search the web in your default browser")
+				shortcutRow("↑ from an empty launcher / ⌥↑", "Recall submitted searches and commands. Press ↓ to move forward.")
 				shortcutRow("Esc", "Cancel an inline confirmation, close output, restore the original shell filter, or dismiss Riff-Raff")
 			}
 			helpCard("Quick Prefixes") {
@@ -185,7 +187,8 @@ struct HelpView: View {
 		case .keywordsAndWorkflows:
 			topicHeader("Keywords, Clipboard & Workflows", subtitle: "Automate web searches, shell templates, and multi-step pipelines.")
 			helpCard("Keywords & Clipboard") {
-				bullet("Built-in keywords: g (Google), d (DuckDuckGo), gh (GitHub), and sh (Shell Command).")
+				bullet("Built-in keywords include g (Google), d (DuckDuckGo), you (YouTube), gh (GitHub) and sh (Shell Command).")
+				bullet("Set the URL template and browser for each keyword in Settings → Keywords. Use {query} for the encoded search terms.")
 				bullet("Type cb (or your configured clipboard keyword) to filter recent clipboard history; concealed password-manager entries are skipped.")
 			}
 			helpCard("Multi-Step Workflows") {

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import SwiftUI
 
 /// Callbacks for keyboard navigation and direct shortcuts intercepted by `SearchField`.
@@ -9,6 +10,9 @@ struct SearchFieldKeyHandlers {
 	var onMoveRightAtEnd: () -> Bool
 	var onTab: () -> Bool
 	var onSubmit: () -> Void
+	var onSearchWeb: () -> Void
+	var onHistoryBack: () -> Bool
+	var onHistoryForward: () -> Bool
 	var onCancel: () -> Void
 	var onBang: () -> Bool
 	var onFinderFolder: () -> Void
@@ -102,7 +106,7 @@ struct SearchField: NSViewRepresentable {
 		field.keyHandlers = handlers
 
 		context.coordinator.observePanelShow(for: field)
-		context.coordinator.interceptBang(for: field)
+		context.coordinator.interceptLauncherKeys(for: field)
 		return field
 	}
 
@@ -139,13 +143,25 @@ struct SearchField: NSViewRepresentable {
 			}
 		}
 
-		func interceptBang(for field: NSTextField) {
+		func interceptLauncherKeys(for field: NSTextField) {
 			keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak field] event in
-				guard let field, let window = field.window, event.window === window, window.isKeyWindow,
-					  window.firstResponder === field || window.firstResponder === field.currentEditor(),
-					  event.characters == "!", event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-					  self?.handlers.onBang() == true else { return event }
-				return nil
+				guard let self, let field, let window = field.window, event.window === window, window.isKeyWindow,
+					window.firstResponder === field || window.firstResponder === field.currentEditor() else { return event }
+				let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+				switch Int(event.keyCode) {
+				case kVK_Return where modifiers == .command, kVK_ANSI_KeypadEnter where modifiers == .command:
+					self.handlers.onSearchWeb()
+					return nil
+				case kVK_UpArrow where modifiers == .option:
+					if self.handlers.onHistoryBack() { return nil }
+				case kVK_DownArrow where modifiers == .option:
+					if self.handlers.onHistoryForward() { return nil }
+				default:
+					break
+				}
+				if event.characters == "!", modifiers.intersection([.command, .control, .option]).isEmpty,
+					self.handlers.onBang() { return nil }
+				return event
 			}
 		}
 

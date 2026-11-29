@@ -10,6 +10,7 @@ enum SettingsTab: String, CaseIterable {
 /// Built-in utility or inline calculation action.
 enum UtilityAction: Equatable {
 	case calculator(expression: String, result: String)
+	case webSearch(URL)
 	case openSettings(SettingsTab)
 	case openHelp
 	case quitApp

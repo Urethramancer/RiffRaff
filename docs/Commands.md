@@ -13,6 +13,21 @@ Type `@` in the launcher to browse built-in commands. Press Return on a result t
 
 Path browsing shows live summaries of file types. Settings → Keywords lets you add shortcuts for web searches, shell commands and apps. Search ranks exact and prefix matches first, then uses frequency and recency within each match class.
 
+## Web search and keywords
+
+Type search terms and press **⌘↩** to open a search in the macOS default browser. The **Search the web** result appears below other matches when there is space. **Settings → Search → Web Search** starts with DuckDuckGo. Set a different HTTP(S) template containing `{query}` or clear the template to disable general web search.
+
+In **Settings → Keywords**, add or edit a rule with **Action Kind → URL Template**. Choose **Default Browser** or an installed browser and set the template. Riff-Raff percent-encodes the text after the keyword where the template uses `{query}`.
+
+| Type | Keyword | Example template |
+| --- | --- | --- |
+| `d brave latest` | `d` | `https://duckduckgo.com/?q={query}` |
+| `you ferrets` | `you` | `https://www.youtube.com/results?search_query={query}` |
+
+New configurations include both rules. On an existing configuration, add `you` if it is missing and select the browser you want for YouTube.
+
+From an empty launcher, press **↑** to recall submitted searches and commands. Press **⌥↑** to start from a draft. Press **↓** or **⌥↓** to move forward and restore the draft. The **Search Input History** limit defaults to 10 under **Settings → Search**. Set it to 0 to turn recall off. History lasts until Riff-Raff quits.
+
 ## Shell and directory commands
 
 Type `!command` to run in the configured shell directory. Highlight a directory in search or path results and press `!` to use that directory. Return runs in the output drawer, and the **Run in Terminal.app** sidebar action uses the same directory. Close the drawer with Escape, then press Escape again to restore the original filter and selection.

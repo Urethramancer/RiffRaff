@@ -123,6 +123,39 @@ struct SearchSettingsTab: View {
 					.disabled(selectedExclusion == nil)
 				}
 			}
+
+			Section("Web Search") {
+				TextField("Search URL", text: Binding(
+					get: { configStore.config.webSearchTemplate },
+					set: {
+						configStore.config.webSearchTemplate = $0
+						configStore.save()
+					}
+				))
+				.font(.body.monospaced())
+				Text("Include {query} for the search terms. Clear the field to turn web search off.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+				if !configStore.config.webSearchTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+					KeywordRule.webSearchURL(template: configStore.config.webSearchTemplate, query: "example") == nil {
+					Text("Enter an HTTP or HTTPS search URL containing {query}.")
+						.font(.caption)
+						.foregroundStyle(.red)
+				}
+			}
+
+			Section("Search Input History") {
+				Stepper("History Limit: \(configStore.config.inputHistoryLimit) entries", value: Binding(
+					get: { configStore.config.inputHistoryLimit },
+					set: {
+						configStore.config.inputHistoryLimit = $0
+						configStore.save()
+					}
+				), in: RiffRaffConfig.inputHistoryLimits)
+				Text("Up recalls submitted input. Set the limit to 0 to turn history off. History is kept for this session.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
 		}
 		.formStyle(.grouped)
 	}

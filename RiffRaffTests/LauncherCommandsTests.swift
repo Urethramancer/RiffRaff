@@ -4,6 +4,94 @@ import XCTest
 
 @MainActor
 final class LauncherCommandsTests: XCTestCase {
+	func testWebSearchIsLastAndUsesTheConfiguredTemplate() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
+		config.config.webSearchTemplate = "https://search.example.invalid/?q={query}"
+		config.config.maxResults = 2
+		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
+		let spotlight = SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true)
+		let router = QueryRouter(configStore: config, usageTracker: history, spotlightService: spotlight,
+			pathBrowser: PathBrowserService(usageTracker: history))
+
+		router.query = "2 + 2"
+		XCTAssertEqual(router.results.count, 2)
+		XCTAssertEqual(router.results.first?.kind, .utility(.calculator(expression: "2 + 2", result: "4")))
+		let result = try XCTUnwrap(router.webSearchResult)
+		XCTAssertEqual(result, router.results.last)
+		let url = try XCTUnwrap(result.url)
+		XCTAssertEqual(url.host, "search.example.invalid")
+		XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+			[URLQueryItem(name: "q", value: "2 + 2")])
+
+		config.config.maxResults = 1
+		router.refresh()
+		XCTAssertEqual(router.results.map(\.kind), [.utility(.calculator(expression: "2 + 2", result: "4"))])
+		XCTAssertEqual(router.webSearchResult?.url, url)
+
+		router.query = "d brave latest"
+		XCTAssertNil(router.webSearchResult)
+		XCTAssertEqual(router.results.first?.url?.absoluteString, "https://duckduckgo.com/?q=brave%20latest")
+
+		config.config.webSearchTemplate = ""
+		router.query = "2 + 2"
+		XCTAssertEqual(router.results.count, 1)
+		XCTAssertNil(router.webSearchResult)
+	}
+
+	func testYouTubeKeywordKeepsTheSelectedBrowserAndEncodesTerms() throws {
+		var rule = try XCTUnwrap(RiffRaffConfig.defaultConfig.keywords.first { $0.keyword == "you" })
+		rule.browserBundleID = "net.example.fixture-browser"
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
+		config.config.keywords = [rule]
+		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
+		let router = QueryRouter(configStore: config, usageTracker: history,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true),
+			pathBrowser: PathBrowserService(usageTracker: history))
+		router.query = "you ferrets & café + 10%"
+		guard case .keywordAction(let selected, _, let target) = router.results.first?.kind else {
+			return XCTFail("Expected the YouTube keyword action")
+		}
+		XCTAssertEqual(selected.browserBundleID, rule.browserBundleID)
+		XCTAssertEqual(URLComponents(string: target)?.queryItems, [URLQueryItem(name: "search_query", value: "ferrets & café + 10%")])
+		XCTAssertNil(router.webSearchResult)
+	}
+
+	func testWebSearchAndInputHistorySettingsDecodeLegacyConfig() throws {
+		let legacy = try JSONDecoder().decode(RiffRaffConfig.self, from: Data(#"{"keywords":[]}"#.utf8))
+		XCTAssertEqual(legacy.webSearchTemplate, RiffRaffConfig.defaultWebSearchTemplate)
+		XCTAssertEqual(legacy.inputHistoryLimit, 10)
+		XCTAssertTrue(legacy.keywords.isEmpty)
+		let disabled = try JSONDecoder().decode(RiffRaffConfig.self, from: Data(#"{"webSearchTemplate":"","inputHistoryLimit":-2}"#.utf8))
+		XCTAssertEqual(disabled.webSearchTemplate, "")
+		XCTAssertEqual(disabled.inputHistoryLimit, 0)
+		XCTAssertNil(KeywordRule.webSearchURL(template: "file:///tmp/{query}", query: "fixture"))
+		XCTAssertNil(KeywordRule.webSearchURL(template: "https://search.example.invalid/", query: "fixture"))
+	}
+
+	func testInputHistoryBoundsRecallAndRestoresTheDraft() {
+		var history = LauncherInputHistory()
+		for input in ["old", "!echo fixture", "d brave latest", "!echo fixture"] {
+			history.record(input, limit: 2)
+		}
+		XCTAssertEqual(history.entries, ["!echo fixture", "d brave latest"])
+		XCTAssertEqual(history.older(from: "unfinished"), "!echo fixture")
+		history.inputChanged(to: "!echo fixture")
+		XCTAssertEqual(history.older(from: "!echo fixture"), "d brave latest")
+		XCTAssertEqual(history.older(from: "d brave latest"), "d brave latest")
+		XCTAssertEqual(history.newer(), "!echo fixture")
+		XCTAssertEqual(history.newer(), "unfinished")
+		XCTAssertFalse(history.isBrowsing)
+		_ = history.older(from: "")
+		history.inputChanged(to: "!echo edited")
+		XCTAssertNil(history.newer())
+		history.applyLimit(0)
+		XCTAssertNil(history.older(from: ""))
+	}
+
 	func testSteamAndItsIndexedBundleShareOneSearchResult() throws {
 		let temporary = try temporaryDirectory()
 		defer { try? FileManager.default.removeItem(at: temporary) }

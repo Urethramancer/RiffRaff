@@ -23,6 +23,7 @@ struct LauncherView: View {
 	@State private var contextOrigin: (query: String, itemID: String)?
 	@State private var restoredSelectionID: String?
 	@State private var runningAppState: SelectedAppState?
+	@State private var inputHistory = LauncherInputHistory()
 
 	private struct SelectedAppState: Equatable {
 		let instance: AppInstance
@@ -87,7 +88,13 @@ struct LauncherView: View {
 			let sameQuery = currentQuery == lastQuery
 			lastQuery = currentQuery
 			let previousID = oldResults.indices.contains(selectedResultIndex) ? oldResults[selectedResultIndex].id : nil
-			let wantedID = restoredSelectionID ?? (sameQuery ? previousID : nil)
+			let defaultedToWeb: Bool
+			if oldResults.count == 1, case .utility(.webSearch) = oldResults[0].kind {
+				defaultedToWeb = !isSidebarFocused
+			} else {
+				defaultedToWeb = false
+			}
+			let wantedID = restoredSelectionID ?? (sameQuery && !defaultedToWeb ? previousID : nil)
 			if let index = Self.resultIndex(for: wantedID, in: newResults) {
 				selectedResultIndex = index
 				restoredSelectionID = nil
@@ -99,10 +106,15 @@ struct LauncherView: View {
 			updateSize()
 		}
 		.onChange(of: commandRunner.isDrawerVisible) { _, _ in updateSize() }
-		.onChange(of: configStore.config) { _, _ in syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false) }
+		.onChange(of: configStore.config) { _, config in
+			inputHistory.applyLimit(config.inputHistoryLimit)
+			syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false)
+		}
+		.onChange(of: queryRouter.query) { _, input in inputHistory.inputChanged(to: input) }
 		.onChange(of: feedback.message != nil) { _, _ in updateSize() }
 		.onReceive(NotificationCenter.default.publisher(for: .riffRaffDidShowLauncher)) { _ in
 			if queryRouter.query.isEmpty {
+				inputHistory.endBrowsing()
 				clearShellContext()
 				contextOrigin = nil
 				restoredSelectionID = nil
@@ -321,7 +333,7 @@ struct LauncherView: View {
 									.id(entry.action.id)
 									.contentShape(Rectangle())
 									.onTapGesture {
-										entry.action.perform()
+										performSidebarAction(entry.action)
 									}
 								}
 							}
@@ -383,13 +395,35 @@ struct LauncherView: View {
 	private func executePrimarySelected() {
 		if feedback.submitConfirmation() { return }
 		if isSidebarFocused, sidebarActions.indices.contains(selectedSidebarIndex) {
-			sidebarActions[selectedSidebarIndex].perform()
+			performSidebarAction(sidebarActions[selectedSidebarIndex])
 			return
 		}
 		guard let item = selectedItem else { return }
+		executeResult(item)
+	}
+
+	private func executeResult(_ item: LauncherItem) {
+		inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
 		sidebarBuilder.executePrimary(item: item, editShell: editShellHistory) {
 			onDismiss(false)
 		}
+	}
+
+	private func performSidebarAction(_ action: MicroSidebarAction) {
+		inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
+		action.perform()
+	}
+
+	private func recallOlderInput() -> Bool {
+		guard !feedback.isConfirmation, let input = inputHistory.older(from: queryRouter.query) else { return false }
+		queryRouter.query = input
+		return true
+	}
+
+	private func recallNewerInput() -> Bool {
+		guard !feedback.isConfirmation, let input = inputHistory.newer() else { return false }
+		queryRouter.query = input
+		return true
 	}
 
 	private func selectResult(at index: Int) {
@@ -455,6 +489,7 @@ struct LauncherView: View {
 	private func makeKeyHandlers() -> SearchFieldKeyHandlers {
 		SearchFieldKeyHandlers(
 			onMoveUp: {
+				if !isSidebarFocused, (queryRouter.mode == .empty || inputHistory.isBrowsing), recallOlderInput() { return }
 				if feedback.isConfirmation { feedback.show(nil) }
 				restoredSelectionID = nil
 				if isSidebarFocused {
@@ -466,6 +501,7 @@ struct LauncherView: View {
 				}
 			},
 			onMoveDown: {
+				if !isSidebarFocused, recallNewerInput() { return }
 				if feedback.isConfirmation { feedback.show(nil) }
 				restoredSelectionID = nil
 				if isSidebarFocused {
@@ -518,6 +554,12 @@ struct LauncherView: View {
 			onSubmit: {
 				executePrimarySelected()
 			},
+			onSearchWeb: {
+				guard !feedback.isConfirmation, let item = queryRouter.webSearchResult else { return }
+				executeResult(item)
+			},
+			onHistoryBack: { recallOlderInput() },
+			onHistoryForward: { recallNewerInput() },
 			onCancel: {
 				if feedback.cancelProgress() {
 					return
@@ -567,7 +609,7 @@ struct LauncherView: View {
 			onCommandDigit: { digit in
 				guard !feedback.isConfirmation else { return true }
 				if let action = sidebarActions.first(where: { $0.shortcutNumber == digit }) {
-					action.perform()
+					performSidebarAction(action)
 					return true
 				}
 				return false

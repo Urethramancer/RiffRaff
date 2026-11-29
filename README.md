@@ -14,6 +14,10 @@ Summon Riff-Raff with **⌥ Space**, then type an app or filename. Use the arrow
 | `cb` | Search clipboard history. |
 | `!command` | Run a shell command and read its output in the drawer. |
 | `@` | Browse built-in commands. Try `@recent`, `@process` or `@help`. |
+| `brave latest` | Press **⌘↩** to search the web in your default browser. |
+| `d brave latest` | Press **Return** to search DuckDuckGo with the `d` keyword. |
+
+Press **↑** from an empty launcher to recall your last submitted search or command, or use **⌥↑** while typing. **↓** moves towards your current input. **Settings → Search** controls the web search URL and the session history limit, which starts at 10 entries.
 
 To use **F4** as the global hotkey, open **Settings → General → Global Hotkey**, click the current shortcut, and press **F4**. If Alfred still uses F4, clear its binding or quit Alfred first.
 

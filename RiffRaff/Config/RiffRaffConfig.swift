@@ -164,6 +164,19 @@ nonisolated struct KeywordRule: Codable, Identifiable, Equatable, Sendable {
 			.replacingOccurrences(of: "{raw}", with: trimmed)
 	}
 
+	/// Returns a browser-search URL from a template with an encoded query placeholder.
+	static func webSearchURL(template: String, query: String) -> URL? {
+		let template = template.trimmingCharacters(in: .whitespacesAndNewlines)
+		let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard template.contains("{query}"), !query.isEmpty,
+			let encoded = query.addingPercentEncoding(withAllowedCharacters: queryValueAllowed),
+			let target = URLComponents(string: template.replacingOccurrences(of: "{query}", with: encoded)),
+			let host = target.host, !host.isEmpty,
+			target.user == nil, target.password == nil,
+			["http", "https"].contains(target.scheme?.lowercased() ?? "") else { return nil }
+		return target.url
+	}
+
 	/// Expands `{url}`, `{query}`, and `{raw}` placeholders in extra launch arguments.
 	func resolvedArguments(target: String, rawQuery: String) -> [String] {
 		let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -433,6 +446,12 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var confirmAppQuit: Bool
 	var confirmAppForceQuit: Bool
 	var macOSShortcuts: [String: String]
+	var webSearchTemplate: String
+	var inputHistoryLimit: Int
+
+	static let defaultWebSearchTemplate = "https://duckduckgo.com/?q={query}"
+	static let defaultInputHistoryLimit = 10
+	static let inputHistoryLimits = 0...50
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -454,7 +473,9 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		searchFieldScalePercent: Int = 100,
 		confirmAppQuit: Bool = true,
 		confirmAppForceQuit: Bool = true,
-		macOSShortcuts: [String: String] = [:]
+		macOSShortcuts: [String: String] = [:],
+		webSearchTemplate: String = RiffRaffConfig.defaultWebSearchTemplate,
+		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -476,6 +497,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.confirmAppQuit = confirmAppQuit
 		self.confirmAppForceQuit = confirmAppForceQuit
 		self.macOSShortcuts = macOSShortcuts
+		self.webSearchTemplate = webSearchTemplate
+		self.inputHistoryLimit = Self.clampedInputHistoryLimit(inputHistoryLimit)
 	}
 
 	init(from decoder: Decoder) throws {
@@ -503,6 +526,14 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		confirmAppQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppQuit) ?? defaults.confirmAppQuit
 		confirmAppForceQuit = try container.decodeIfPresent(Bool.self, forKey: .confirmAppForceQuit) ?? defaults.confirmAppForceQuit
 		macOSShortcuts = try container.decodeIfPresent([String: String].self, forKey: .macOSShortcuts) ?? [:]
+		webSearchTemplate = try container.decodeIfPresent(String.self, forKey: .webSearchTemplate) ?? defaults.webSearchTemplate
+		inputHistoryLimit = Self.clampedInputHistoryLimit(
+			try container.decodeIfPresent(Int.self, forKey: .inputHistoryLimit) ?? defaults.inputHistoryLimit
+		)
+	}
+
+	static func clampedInputHistoryLimit(_ value: Int) -> Int {
+		min(max(value, inputHistoryLimits.lowerBound), inputHistoryLimits.upperBound)
 	}
 
 	static let supportedUIScalePercents: [Int] = [100, 125, 150, 175, 200, 225, 250]
@@ -606,7 +637,13 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 				keyword: "d",
 				title: "Search DuckDuckGo",
 				actionKind: .urlTemplate,
-				template: "https://duckduckgo.com/?q={query}"
+				template: defaultWebSearchTemplate
+			),
+			KeywordRule(
+				keyword: "you",
+				title: "Search YouTube",
+				actionKind: .urlTemplate,
+				template: "https://www.youtube.com/results?search_query={query}"
 			),
 			KeywordRule(
 				keyword: "gh",
