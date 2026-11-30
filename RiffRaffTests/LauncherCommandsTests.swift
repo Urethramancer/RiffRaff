@@ -4,6 +4,56 @@ import XCTest
 
 @MainActor
 final class LauncherCommandsTests: XCTestCase {
+	func testDirectWebAddressesAndSearchTermsRouteSeparately() {
+		let addresses = [
+			("example.org", "https://example.org"),
+			("  sub.example.org:8443/docs?q=a%20b#top  ", "https://sub.example.org:8443/docs?q=a%20b#top"),
+			("http://example.org:8080", "http://example.org:8080"),
+			("https://example.org/", "https://example.org/"),
+			("https:example.org", "https://example.org"),
+			("http://[::1]:8080/", "http://[::1]:8080/")
+		]
+		for (input, expected) in addresses {
+			XCTAssertEqual(QueryRouter.classifyMode(query: input, keywords: []), .webURL(URL(string: expected)!), input)
+		}
+		for input in ["example.org setup", "someone@example.org", "https://", "example..org", "ftp://example.org", "12.5", "Safari"] {
+			XCTAssertEqual(QueryRouter.classifyMode(query: input, keywords: []), .search, input)
+		}
+		XCTAssertEqual(QueryRouter.classifyMode(query: "!open https://example.org", keywords: []),
+			.shellCommand(command: "open https://example.org"))
+	}
+
+	func testDirectWebAddressResultsOfferDefaultAndAlternativeBrowsers() throws {
+		let url = try XCTUnwrap(URL(string: "https://example.org/path"))
+		let defaultApp = URL(fileURLWithPath: "/Applications/Default.app")
+		let alternateApp = URL(fileURLWithPath: "/Applications/Alternate.app")
+		let apps = [
+			RegisteredAppOption(id: defaultApp.path, name: "Default", bundleID: nil, url: defaultApp, icon: NSImage(), isDefault: true),
+			RegisteredAppOption(id: alternateApp.path, name: "Alternate", bundleID: nil, url: alternateApp, icon: NSImage(), isDefault: false)
+		]
+		let items = QueryRouter.webURLOpenItems(for: url, applications: apps)
+		XCTAssertEqual(items.map(\.title), ["Open in Default", "Open in Alternate"])
+		XCTAssertEqual(items.map(\.url), [url, url])
+		XCTAssertEqual(items.map(\.kind), [.utility(.openWebURL(applicationURL: defaultApp)), .utility(.openWebURL(applicationURL: alternateApp))])
+		XCTAssertEqual(QueryRouter.webURLOpenItems(for: url, applications: []).map(\.kind),
+			[.utility(.openWebURL(applicationURL: nil))])
+
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let config = ConfigStore(configFileURL: temporary.appendingPathComponent("config.json"))
+		config.config.webSearchEnabled = false
+		let history = UsageTracker(historyFileURL: temporary.appendingPathComponent("history.json"))
+		let router = QueryRouter(configStore: config, usageTracker: history,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true),
+			pathBrowser: PathBrowserService(usageTracker: history))
+		router.query = "example.org/path"
+		XCTAssertEqual(router.mode, .webURL(url))
+		XCTAssertFalse(router.isSearchingSpotlight)
+		XCTAssertNil(router.webSearchResult)
+		XCTAssertNil(router.webSearchTerms)
+		XCTAssertEqual(router.results.first?.url, url)
+	}
+
 	func testWebSearchDefaultsToFirstEngineAndPreservesCalculator() throws {
 		let temporary = try temporaryDirectory()
 		defer { try? FileManager.default.removeItem(at: temporary) }

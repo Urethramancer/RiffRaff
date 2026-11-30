@@ -15,6 +15,8 @@ Path browsing shows live summaries of file types. Settings → Keywords lets you
 
 ## Web search and keywords
 
+Type a web address such as `http://example.org`, `https://example.org` or `example.org` to open it directly. Bare domains use HTTPS. The main results list starts with the default browser, followed by the other installed browsers that handle the address. Use **↑** and **↓** to choose a browser and **Return** to open it.
+
 Type search terms and press **Return**. Exact, prefix and acronym matches for local apps, files and folders take precedence. Otherwise Return uses the top search engine. **⌘↩** uses that engine directly. Use **Settings → Search → Web Search** to turn off general web search.
 
 In **Settings → Keywords**, add or edit a rule with **Action Kind → URL Template**. Enter a keyword using letters, the HTTP(S) URL, and the query portion that follows `?`. Use `{query}` for encoded terms or `{raw}` for literal text. Choose **System Default Browser** or an installed browser. Drag the engines into order. The first valid engine is the default. Enable **Show in Sidebar** on the engines you want to use with **⌘1–⌘9**.

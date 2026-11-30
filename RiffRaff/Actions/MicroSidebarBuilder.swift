@@ -525,7 +525,7 @@ struct MicroSidebarBuilder {
 				)
 			case .webSearch where webSearchTerms != nil:
 				break // Search engine visibility is handled by the configured sidebar list.
-			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool, .developer, .webSearch:
+			case .sleepMac, .reindex, .searchInternal, .hideOthers, .killAll, .conversion, .network, .inspectPort, .system, .textTool, .developer, .webSearch, .openWebURL:
 				let title = if case .inspectPort = utility { "Inspect Process" } else { item.title }
 				rawActions.append(MicroSidebarAction(id: item.id, title: title, subtitle: item.subtitle,
 					icon: item.icon, shortcutNumber: nil, shortcutHint: "↩", section: .actions) {
@@ -724,6 +724,15 @@ struct MicroSidebarBuilder {
 			case .webSearch(let rule, let terms, let url):
 				executeKeyword(rule: rule, rawArgument: terms, expandedTarget: url.absoluteString, overrideBrowserID: nil)
 				dismissPanel()
+			case .openWebURL(let applicationURL):
+				guard let url = item.url else { return }
+				alternativeApps.open(url, withApplicationAt: applicationURL) { [feedback] error in
+					if error == nil {
+						dismissPanel()
+					} else {
+						feedback.show("Riff-Raff couldn’t open the URL in that browser.")
+					}
+				}
 			case .openSettings(let tab):
 				onOpenSettings(tab)
 			case .openHelp:

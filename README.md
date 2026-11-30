@@ -14,7 +14,8 @@ Summon Riff-Raff with **⌥ Space**, then type an app or filename. Use the arrow
 | `cb` | Search clipboard history. |
 | `!command` | Run a shell command and read its output in the drawer. |
 | `@` | Browse built-in commands. Try `@recent`, `@process` or `@help`. |
-| `brave latest` | Press **Return** to search the web when there is no strong local match. **⌘↩** always selects the default search engine. |
+| `example.org` or `http://example.org` | Press **Return** to open the address in your default browser, or select another installed browser in the results. |
+| `brave latest` | Press **Return** to search the web when there is no strong local match. **⌘↩** searches with the default engine. |
 | `d brave latest` | Press **Return** to search DuckDuckGo with the `d` keyword. |
 
 Drag search engines into order under **Settings → Keywords**. The top engine handles general web searches. Engines with **Show in Sidebar** enabled get **⌘1–⌘9** in that order.

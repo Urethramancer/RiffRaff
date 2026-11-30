@@ -42,7 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		spotlightService: spotlightService,
 		pathBrowser: pathBrowser,
 		clipboardHistory: clipboardHistory,
-		processTracker: processTracker
+		processTracker: processTracker,
+		alternativeApps: alternativeApps
 	)
 	private(set) lazy var sidebarBuilder = MicroSidebarBuilder(
 		configStore: configStore,

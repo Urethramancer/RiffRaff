@@ -83,6 +83,9 @@ struct HelpView: View {
 
 		case .search:
 			topicHeader("Searching Apps, Files & Games", subtitle: "Exact and prefix matches first, with frequency and recency within each match class.")
+			helpCard("Web Addresses") {
+				bullet("Type an HTTP or HTTPS address, or a domain such as example.org. Press Return for the default browser or select another browser from the results.")
+			}
 			helpCard("Applications & Aliases") {
 				bullet("Type any part of an app name or common alias (such as vsc for Visual Studio Code).")
 				bullet("Selected running apps show available ⌘Q (Quit), ⌘H (Hide), and ⌘K (Force Quit) actions. Quit confirmations follow Settings → General.")

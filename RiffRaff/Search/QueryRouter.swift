@@ -35,6 +35,7 @@ final class QueryRouter {
 	private let usageTracker: UsageTracker
 	private let spotlightService: SpotlightSearchService
 	private let pathBrowser: PathBrowserService
+	private let alternativeApps: AlternativeAppsService
 	private let clipboardHistory: ClipboardHistoryService?
 	private let processTracker: LaunchedProcessTracker?
 	private let shellCommands = ShellCommandService()
@@ -56,12 +57,14 @@ final class QueryRouter {
 		spotlightService: SpotlightSearchService,
 		pathBrowser: PathBrowserService,
 		clipboardHistory: ClipboardHistoryService? = nil,
-		processTracker: LaunchedProcessTracker? = nil
+		processTracker: LaunchedProcessTracker? = nil,
+		alternativeApps: AlternativeAppsService = AlternativeAppsService()
 	) {
 		self.configStore = configStore
 		self.usageTracker = usageTracker
 		self.spotlightService = spotlightService
 		self.pathBrowser = pathBrowser
+		self.alternativeApps = alternativeApps
 		self.clipboardHistory = clipboardHistory
 		self.processTracker = processTracker
 	}
@@ -187,6 +190,10 @@ final class QueryRouter {
 			return .path(directoryURL: resolved.directoryURL, filterPrefix: resolved.filterPrefix)
 		}
 
+		if let url = directWebURL(trimmedLeft) {
+			return .webURL(url)
+		}
+
 		if let spaceIdx = trimmedLeft.firstIndex(where: { $0.isWhitespace }) {
 			let token = String(trimmedLeft[..<spaceIdx])
 			let remainder = String(trimmedLeft[trimmedLeft.index(after: spaceIdx)...])
@@ -236,6 +243,9 @@ final class QueryRouter {
 
 		case .path:
 			results = pathBrowser.browse(input: currentQuery, limit: max(config.maxResults, 24))
+
+		case .webURL(let url):
+			results = Self.webURLOpenItems(for: url, applications: alternativeApps.registeredApplications(for: url))
 
 		case .shellCommand(let command):
 			results = shellCommandItems(for: command, config: config)
@@ -307,6 +317,41 @@ final class QueryRouter {
 				}
 			}
 		}
+	}
+
+	private static func directWebURL(_ input: String) -> URL? {
+		let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+		let scheme = value.prefix(while: { $0.isASCII && $0.isLetter }).lowercased()
+		if ["http", "https"].contains(scheme), value.dropFirst(scheme.count).hasPrefix(":") {
+			let target = value.dropFirst(scheme.count + 1)
+			return NetworkToolQuery.httpURL(target.hasPrefix("//") ? value : "\(scheme)://\(target)")
+		}
+
+		guard let url = NetworkToolQuery.httpURL("https://\(value)"), let host = url.host(percentEncoded: false) else {
+			return nil
+		}
+		let domain = host.hasSuffix(".") ? host.dropLast() : host[...]
+		let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
+		guard labels.count >= 2, labels.last?.first?.isLetter == true,
+			labels.allSatisfy({ label in
+				!label.isEmpty && label.first != "-" && label.last != "-"
+					&& label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+			}) else { return nil }
+		return url
+	}
+
+	static func webURLOpenItems(for url: URL, applications: [RegisteredAppOption]) -> [LauncherItem] {
+		let items = applications.map { app in
+			LauncherItem(id: "open-web-url:\(app.id)", kind: .utility(.openWebURL(applicationURL: app.url)),
+				title: "Open in \(app.name)",
+				subtitle: app.isDefault ? "Default browser  •  \(url.absoluteString)" : url.absoluteString,
+				url: url, uti: nil, score: 0, icon: app.icon)
+		}
+		if applications.first?.isDefault == true { return items }
+		let fallback = LauncherItem(id: "open-web-url:default", kind: .utility(.openWebURL(applicationURL: nil)),
+			title: "Open in Default Browser", subtitle: url.absoluteString, url: url, uti: nil, score: 0,
+			icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage())
+		return [fallback] + items
 	}
 
 	var webSearchResult: LauncherItem? {

@@ -11,6 +11,7 @@ enum SettingsTab: String, CaseIterable {
 enum UtilityAction: Equatable {
 	case calculator(expression: String, result: String)
 	case webSearch(rule: KeywordRule, terms: String, url: URL)
+	case openWebURL(applicationURL: URL?)
 	case openSettings(SettingsTab)
 	case openHelp
 	case quitApp
@@ -116,6 +117,7 @@ struct LauncherItem: Identifiable, Equatable {
 enum QueryMode: Equatable {
 	case empty
 	case search
+	case webURL(URL)
 	case clipboardHistory(filter: String)
 	case keyword(rule: KeywordRule, argument: String)
 	case path(directoryURL: URL, filterPrefix: String)
@@ -124,7 +126,7 @@ enum QueryMode: Equatable {
 
 	var badgeTitle: String? {
 		switch self {
-		case .empty, .search:
+		case .empty, .search, .webURL:
 			return nil
 		case .clipboardHistory:
 			return "Clipboard"
