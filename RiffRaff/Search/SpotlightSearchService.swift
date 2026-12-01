@@ -156,16 +156,18 @@ final class SpotlightSearchService {
 		guard limit > 0 else { return [] }
 		var applicationsByPath: [String: LauncherItem] = [:]
 		let now = Date()
+		let exclusionMatcher = PathExclusionMatcher.compile(excludedPatterns)
 
 		for app in applications {
-			let excluded = PathExclusionMatcher.matches(path: app.url.path, patterns: excludedPatterns)
+			let excluded = exclusionMatcher.matches(path: app.url.path)
 			if excluded && !includeExcluded {
 				continue
 			}
 
 			var bestScore = FuzzyMatcher.score(query: query, candidate: app.name)
 			var aliasMatch: String?
-			for alias in app.aliases.sorted() {
+			let aliases = app.aliases.count > 1 ? app.aliases.sorted() : app.aliases
+			for alias in aliases {
 				if let aliasScore = FuzzyMatcher.score(query: query, candidate: alias),
 				   aliasScore > (bestScore ?? 0) {
 					bestScore = aliasScore
@@ -192,7 +194,7 @@ final class SpotlightSearchService {
 
 		var gameMatches: [LauncherItem] = []
 		for game in steamGames {
-			let excluded = PathExclusionMatcher.matches(path: game.installDirURL.path, patterns: excludedPatterns)
+			let excluded = exclusionMatcher.matches(path: game.installDirURL.path)
 			guard includeExcluded || !excluded, let url = game.launchURL else { continue }
 			let bundleMatch = game.appBundleURL.flatMap { applicationsByPath[$0.standardizedFileURL.path] }
 			let titleScore = FuzzyMatcher.score(query: query, candidate: game.name)
@@ -358,6 +360,7 @@ final class SpotlightSearchService {
 		includeExcluded: Bool
 	) -> [LauncherItem] {
 		let now = Date()
+		let exclusionMatcher = PathExclusionMatcher.compile(excludedPatterns)
 		var items: [LauncherItem] = []
 		let maxInspect = min(mdQuery.resultCount, 120)
 
@@ -370,7 +373,7 @@ final class SpotlightSearchService {
 				continue
 			}
 
-			let excluded = PathExclusionMatcher.matches(path: path, patterns: excludedPatterns)
+			let excluded = exclusionMatcher.matches(path: path)
 			if excluded && !includeExcluded {
 				continue
 			}

@@ -16,20 +16,47 @@ nonisolated struct FuzzyMatcher {
 		}
 
 		let qChars = Array(queryLower)
-		let cChars = Array(candidate)
 		let cLower = Array(candidateLower)
 		guard qChars.count <= cLower.count else { return nil }
 
-		var boundaries = Set<Int>()
-		var offset = 0
-		for index in cChars.indices {
-			if isBoundary(at: index, in: cChars) { boundaries.insert(offset) }
-			offset += cChars.count == cLower.count ? 1 : cChars[index].lowercased().count
+		// Fast subsequence pre-check: avoids boundary/acronym work for non-matching candidates.
+		var checkQ = 0
+		for ch in cLower where ch == qChars[checkQ] {
+			checkQ += 1
+			if checkQ == qChars.count { break }
+		}
+		if checkQ < qChars.count {
+			// Still allow diacritic-insensitive substring matches (e.g. "cafe" -> "Café").
+			guard !candidate.utf8.allSatisfy({ $0 < 0x80 }) || !queryLower.utf8.allSatisfy({ $0 < 0x80 }),
+				  let range = candidate.range(of: trimmedQuery, options: [.caseInsensitive, .diacriticInsensitive]) else {
+				return nil
+			}
+			let cChars = Array(candidate)
+			let startOffset = candidate.distance(from: candidate.startIndex, to: range.lowerBound)
+			let atBoundary = startOffset == 0 || isBoundary(at: startOffset, in: cChars)
+			let boundaryBonus = atBoundary ? 110.0 : 0.0
+			let positionPenalty = Double(startOffset) * 2.0
+			let lengthPenalty = Double(cChars.count - qChars.count) * 0.5
+			return max(300.0, 460.0 + boundaryBonus - positionPenalty - lengthPenalty)
 		}
 
+		let cChars = Array(candidate)
+		var isBoundaryAtLowerIndex = [Bool](repeating: false, count: cLower.count)
+		var initials: [Character] = []
+		var offset = 0
+		let sameScalarLength = cChars.count == cLower.count
+		for index in cChars.indices {
+			if isBoundary(at: index, in: cChars), offset < cLower.count {
+				isBoundaryAtLowerIndex[offset] = true
+				let ch = cLower[offset]
+				if ch.isLetter || ch.isNumber {
+					initials.append(ch)
+				}
+			}
+			offset += sameScalarLength ? 1 : cChars[index].lowercased().count
+		}
 
 		// Word-boundary / camelCase acronym match (e.g. "vsc" -> "Visual Studio Code", "rr" -> "RiffRaff")
-		let initials = boundaries.sorted().filter { $0 < cLower.count }.map { cLower[$0] }.filter { $0.isLetter || $0.isNumber }
 		if initials.count >= qChars.count && Array(initials.prefix(qChars.count)) == qChars {
 			if initials.count == qChars.count {
 				return max(610.0, 680.0 - Double(cChars.count) * 0.2)
@@ -53,7 +80,7 @@ nonisolated struct FuzzyMatcher {
 
 		for cIndex in 0..<cLower.count {
 			if cLower[cIndex] == qChars[qIndex] {
-				if boundaries.contains(cIndex) {
+				if isBoundaryAtLowerIndex[cIndex] {
 					score += 24.0
 				}
 				if let prev = previousMatchIndex {

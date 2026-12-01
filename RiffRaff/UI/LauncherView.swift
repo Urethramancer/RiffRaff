@@ -258,7 +258,7 @@ struct LauncherView: View {
 				LazyVStack(spacing: 2) {
 					ForEach(Array(queryRouter.results.enumerated()), id: \.element.id) { index, item in
 						let runningApp = (item.kind == .application) ? item.url.flatMap { processTracker.runningApplication(forAppURL: $0) } : nil
-						let launchedHere = (item.kind == .application) ? (item.url.map { processTracker.wasLaunchedByRiffRaff(url: $0) } ?? false) : false
+						let launchedHere = runningApp.map { processTracker.wasLaunchedByRiffRaff(runningApp: $0) } ?? false
 						LauncherResultRow(
 							item: item,
 							isSelected: index == selectedResultIndex,

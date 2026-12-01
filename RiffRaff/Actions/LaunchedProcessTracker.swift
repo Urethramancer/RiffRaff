@@ -46,6 +46,27 @@ final class LaunchedProcessTracker {
 	private(set) var launchedInstances: Set<AppInstance> = []
 	var frontmostAtLauncherOpen: AppInstance?
 	private var stopCommands: [UUID: () -> Void] = [:]
+	@ObservationIgnored private var runningAppsByPathCache: [String: NSRunningApplication]?
+	@ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
+
+	init() {
+		let center = NSWorkspace.shared.notificationCenter
+		workspaceObservers = [
+			center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+				self?.runningAppsByPathCache = nil
+			},
+			center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+				self?.runningAppsByPathCache = nil
+			}
+		]
+	}
+
+	deinit {
+		let center = NSWorkspace.shared.notificationCenter
+		for observer in workspaceObservers {
+			center.removeObserver(observer)
+		}
+	}
 
 	static func runningAppPIDs() -> Set<pid_t> {
 		Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
@@ -102,9 +123,23 @@ final class LaunchedProcessTracker {
 
 	func runningApplication(forAppURL url: URL) -> NSRunningApplication? {
 		let path = url.standardizedFileURL.path
-		return NSWorkspace.shared.runningApplications.first {
-			!$0.isTerminated && $0.bundleURL?.standardizedFileURL.path == path
+		if let cached = runningAppsByPathCache {
+			if let match = cached[path] {
+				if !match.isTerminated { return match }
+				runningAppsByPathCache = nil
+			} else {
+				return nil
+			}
 		}
+
+		var map: [String: NSRunningApplication] = [:]
+		for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+			if let bundlePath = app.bundleURL?.standardizedFileURL.path, map[bundlePath] == nil {
+				map[bundlePath] = app
+			}
+		}
+		runningAppsByPathCache = map
+		return map[path]
 	}
 
 	func wasLaunchedByRiffRaff(url: URL) -> Bool {
