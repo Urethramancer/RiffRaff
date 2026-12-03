@@ -98,8 +98,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private let settingsSelection = SettingsSelection()
 	private var settingsWindowController: NSWindowController?
 	private var helpWindowController: NSWindowController?
-	private var conversionID: UUID?
-	private var conversionTask: Task<ConversionTools.Output, Error>?
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
@@ -153,8 +151,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			onHide: { [weak self] in
 				self?.operations.cancel()
 				self?.systemTools.cancelDisplayPreview()
-				self?.conversionTask?.cancel()
-				self?.conversionID = nil
 				self?.feedback.show(nil)
 				self?.queryRouter.clear()
 				self?.directorySummary.clear()
@@ -296,38 +292,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 	private func performConversion(_ request: ConversionRequest) {
 		let query = queryRouter.query
-		let owner = UUID()
-		let drawer = commandRunner.drawerOwner
-		let progress = "Converting…"
 		let clipboardText = request.source == .clipboard ? NSPasteboard.general.string(forType: .string) : nil
-		conversionTask?.cancel()
-		conversionID = owner
-		feedback.show(progress)
-		let task = Task.detached(priority: .userInitiated) {
-			try ConversionTools.run(request, clipboardText: clipboardText)
-		}
-		conversionTask = task
-		Task { [weak self] in
-			let result = await task.result
-			guard let self, self.conversionID == owner else { return }
-			self.conversionTask = nil
-			self.conversionID = nil
-			guard self.queryRouter.query == query, self.feedback.message == progress else { return }
-			switch result {
-			case .success(let output):
-				guard self.copyConversion(output) else { return }
-				if request.operation == .uuid, case .text(let uuid) = output {
-					self.queryRouter.query = uuid
-				} else if case .text(let text) = output,
-						  !self.commandRunner.isRunning, self.commandRunner.drawerOwner == drawer {
-					let prefix = text.prefix(20_000)
-					let preview = prefix.endIndex == text.endIndex ? text : prefix + "\n…"
-					self.commandRunner.showPreview(title: request.operation.title, workingDirectory: nil, output: String(preview)) {
-						[weak self] in _ = self?.copyConversion(output)
-					}
+		operations.run("Converting…", work: {
+			try await Task.detached(priority: .userInitiated) {
+				try ConversionTools.run(request, clipboardText: clipboardText)
+			}.value
+		}) { [weak self] output, owner in
+			guard let self, self.queryRouter.query == query else { return }
+			guard self.copyConversion(output) else { return }
+			if request.operation == .uuid, case .text(let uuid) = output {
+				self.queryRouter.query = uuid
+			} else if case .text(let text) = output {
+				let prefix = text.prefix(20_000)
+				let preview = prefix.endIndex == text.endIndex ? text : prefix + "\n…"
+				self.operations.preview(title: request.operation.title, body: String(preview), owner: owner) {
+					[weak self] in _ = self?.copyConversion(output)
 				}
-			case .failure(let error):
-				self.feedback.show(error.localizedDescription)
 			}
 		}
 	}

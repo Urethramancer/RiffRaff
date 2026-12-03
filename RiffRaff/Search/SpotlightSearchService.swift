@@ -256,7 +256,7 @@ final class SpotlightSearchService {
 			object: mdQuery,
 			queue: .main
 		) { [weak self, weak mdQuery] _ in
-			guard let self, let mdQuery, self.activeAppQuery === mdQuery else { return }
+			guard let self, let mdQuery, self.activeFileQuery === mdQuery else { return }
 			mdQuery.disableUpdates()
 			let results = self.collectFileResults(
 				from: mdQuery,
@@ -307,7 +307,7 @@ final class SpotlightSearchService {
 			object: mdQuery,
 			queue: .main
 		) { [weak self, weak mdQuery] _ in
-			guard let self, let mdQuery else { return }
+			guard let self, let mdQuery, self.activeAppQuery === mdQuery else { return }
 			mdQuery.disableUpdates()
 			self.mergeApplications(from: mdQuery)
 			self.stopAppQuery()

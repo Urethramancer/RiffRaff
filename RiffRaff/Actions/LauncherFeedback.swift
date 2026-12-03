@@ -15,17 +15,21 @@ final class LauncherFeedback {
 	private var cancelOperation: (() -> Void)?
 	private var revision = UUID()
 
+	var hasActiveProgress: Bool { cancelOperation != nil }
+
 	func show(_ message: String?) {
-		let cancel = cancelConfirmation
+		let cancelConfirm = cancelConfirmation
+		let cancelOp = cancelOperation
 		cancelConfirmation = nil
+		cancelOperation = nil
 		revision = UUID()
 		self.message = message
 		isConfirmation = false
 		confirmationTitle = nil
 		isTrackingExit = false
 		confirmation = nil
-		cancelOperation = nil
-		cancel?()
+		cancelConfirm?()
+		cancelOp?()
 	}
 
 	func showProgress(_ message: String, cancel: @escaping () -> Void) {
@@ -34,9 +38,8 @@ final class LauncherFeedback {
 	}
 
 	func cancelProgress() -> Bool {
-		guard let cancel = cancelOperation else { return false }
+		guard cancelOperation != nil else { return false }
 		show(nil)
-		cancel()
 		return true
 	}
 

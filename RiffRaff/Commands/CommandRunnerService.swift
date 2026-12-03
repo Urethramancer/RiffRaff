@@ -86,32 +86,56 @@ final class CommandRunnerService {
 		currentProcess = process
 		drawerOwner = commandID
 
+		final class PipeState: @unchecked Sendable {
+			var isClosed = false
+		}
 		let readHandle = pipe.fileHandleForReading
+		let pipeQueue = DispatchQueue(label: "net.grimdork.RiffRaff.command-pipe.\(commandID.uuidString)", qos: .userInitiated)
+		let pipeState = PipeState()
+
 		readHandle.readabilityHandler = { [weak self] handle in
-			let data = handle.availableData
-			guard !data.isEmpty else { return }
-			let chunk = String(decoding: data, as: UTF8.self)
-			Task { @MainActor [weak self] in
-				if self?.drawerOwner == commandID { self?.appendOutput(chunk) }
+			pipeQueue.sync {
+				guard !pipeState.isClosed else {
+					handle.readabilityHandler = nil
+					return
+				}
+				let data = handle.availableData
+				guard !data.isEmpty else {
+					handle.readabilityHandler = nil
+					return
+				}
+				let chunk = String(decoding: data, as: UTF8.self)
+				DispatchQueue.main.async { [weak self] in
+					MainActor.assumeIsolated {
+						if self?.drawerOwner == commandID { self?.appendOutput(chunk) }
+					}
+				}
 			}
 		}
 
 		process.terminationHandler = { [weak self] finished in
-			readHandle.readabilityHandler = nil
-			let remaining = readHandle.readDataToEndOfFile()
-			let tail = (!remaining.isEmpty ? (String(data: remaining, encoding: .utf8) ?? "") : "")
+			let tail: String = pipeQueue.sync {
+				readHandle.readabilityHandler = nil
+				guard !pipeState.isClosed else { return "" }
+				pipeState.isClosed = true
+				let remaining = readHandle.readDataToEndOfFile()
+				try? readHandle.close()
+				return remaining.isEmpty ? "" : String(decoding: remaining, as: UTF8.self)
+			}
 			let code = finished.terminationReason == .uncaughtSignal ? 128 + finished.terminationStatus : finished.terminationStatus
-			Task { @MainActor [weak self] in
-				guard let self else { return }
-				self.processTracker?.unregisterCommand(id: commandID)
-				guard self.drawerOwner == commandID else { return }
-				if !tail.isEmpty {
-					self.appendOutput(tail)
+			DispatchQueue.main.async { [weak self] in
+				MainActor.assumeIsolated {
+					guard let self else { return }
+					self.processTracker?.unregisterCommand(id: commandID)
+					guard self.drawerOwner == commandID else { return }
+					if !tail.isEmpty {
+						self.appendOutput(tail)
+					}
+					self.isRunning = false
+					self.exitCode = code
+					self.duration = Date().timeIntervalSince(startedAt)
+					self.currentProcess = nil
 				}
-				self.isRunning = false
-				self.exitCode = code
-				self.duration = Date().timeIntervalSince(startedAt)
-				self.currentProcess = nil
 			}
 		}
 
@@ -126,7 +150,12 @@ final class CommandRunnerService {
 				stop: { Self.stopProcessGroup(process) }
 			)
 		} catch {
-			readHandle.readabilityHandler = nil
+			pipeQueue.sync {
+				readHandle.readabilityHandler = nil
+				pipeState.isClosed = true
+				try? readHandle.close()
+			}
+			try? pipe.fileHandleForWriting.close()
 			isRunning = false
 			exitCode = -1
 			outputText = "Failed to launch command: \(error.localizedDescription)\n"

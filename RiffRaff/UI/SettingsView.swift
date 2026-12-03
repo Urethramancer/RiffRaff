@@ -221,6 +221,7 @@ private struct HotKeyRecorderButton: View {
 
 	@State private var isRecording: Bool = false
 	@State private var monitor: Any?
+	@State private var windowObservers: [NSObjectProtocol] = []
 
 	var body: some View {
 		HStack(spacing: 8) {
@@ -251,8 +252,25 @@ private struct HotKeyRecorderButton: View {
 	}
 
 	private func startRecording() {
+		stopRecording()
 		isRecording = true
+		let targetWindow = NSApp.keyWindow
+		if let targetWindow {
+			let center = NotificationCenter.default
+			windowObservers = [
+				center.addObserver(forName: NSWindow.willCloseNotification, object: targetWindow, queue: .main) { _ in
+					stopRecording()
+				},
+				center.addObserver(forName: NSWindow.didResignKeyNotification, object: targetWindow, queue: .main) { _ in
+					stopRecording()
+				}
+			]
+		}
 		monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+			guard targetWindow == nil || event.window === targetWindow else {
+				stopRecording()
+				return event
+			}
 			let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 			if event.keyCode == 53 && flags.isEmpty { // Escape cancels recording
 				stopRecording()
@@ -270,6 +288,12 @@ private struct HotKeyRecorderButton: View {
 		if let monitor {
 			NSEvent.removeMonitor(monitor)
 			self.monitor = nil
+		}
+		if !windowObservers.isEmpty {
+			for observer in windowObservers {
+				NotificationCenter.default.removeObserver(observer)
+			}
+			windowObservers.removeAll()
 		}
 	}
 }
@@ -312,7 +336,7 @@ private struct KeywordsSettingsTab: View {
 							title: "",
 							actionKind: .urlTemplate,
 							template: "",
-							searchQuery: ""
+							searchQuery: nil
 						)
 						configStore.config.keywords.append(newRule)
 						configStore.save()
@@ -420,16 +444,10 @@ private struct KeywordRuleEditor: View {
 					.font(.body.monospaced())
 			}
 
-			TextField(
-				"Extra Arguments (space-separated)",
-				text: Binding(
-					get: { rule.arguments.joined(separator: " ") },
-					set: { raw in
-						rule.arguments = raw
-							.split(whereSeparator: { $0.isWhitespace })
-							.map(String.init)
-					}
-				)
+			TokenListField(
+				title: "Extra Arguments (space-separated)",
+				values: $rule.arguments,
+				separator: .whitespace
 			)
 			.font(.body.monospaced())
 
@@ -445,15 +463,21 @@ private struct KeywordRuleEditor: View {
 			TextField("URL", text: Binding(
 				get: { url },
 				set: {
-					rule.template = $0
-					if !query.isEmpty { rule.searchQuery = query }
+					if let splitIndex = $0.firstIndex(of: "?") {
+						rule.template = String($0[..<splitIndex])
+						let tail = String($0[$0.index(after: splitIndex)...])
+						rule.searchQuery = tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : tail
+					} else {
+						rule.template = $0
+						if !query.isEmpty { rule.searchQuery = query }
+					}
 				}
 			))
 			TextField("Query after ?", text: Binding(
 				get: { query },
 				set: {
 					rule.template = url
-					rule.searchQuery = $0
+					rule.searchQuery = $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
 				}
 			), prompt: Text("q={query}"))
 		}
@@ -544,17 +568,10 @@ private struct DirectoryCommandEditor: View {
 	var body: some View {
 		Form {
 			TextField("Name", text: $rule.name)
-			TextField(
-				"Marker Files (comma-separated, *.ext supported, blank = all dirs)",
-				text: Binding(
-					get: { rule.markerFiles.joined(separator: ", ") },
-					set: { raw in
-						rule.markerFiles = raw
-							.split(separator: ",")
-							.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-							.filter { !$0.isEmpty }
-					}
-				)
+			TokenListField(
+				title: "Marker Files (comma-separated, *.ext supported, blank = all dirs)",
+				values: $rule.markerFiles,
+				separator: .comma
 			)
 			.font(.body.monospaced())
 			DirectoryTraitField(title: "Directory Names (comma-separated)", values: $rule.directoryNames)
@@ -568,28 +585,61 @@ private struct DirectoryCommandEditor: View {
 	}
 }
 
-private struct DirectoryTraitField: View {
+struct TokenListField: View {
+	enum Separator {
+		case comma
+		case whitespace
+
+		var joiner: String {
+			switch self {
+			case .comma: return ", "
+			case .whitespace: return " "
+			}
+		}
+
+		func parse(_ value: String) -> [String] {
+			switch self {
+			case .comma:
+				return value.split(separator: ",")
+					.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+					.filter { !$0.isEmpty }
+			case .whitespace:
+				return value.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+			}
+		}
+	}
+
 	let title: String
-	@Binding var values: [String]?
+	@Binding var values: [String]
+	let separator: Separator
 	@State private var input = ""
 
 	var body: some View {
 		TextField(title, text: $input)
-			.onAppear { input = values?.joined(separator: ", ") ?? "" }
+			.onAppear { input = values.joined(separator: separator.joiner) }
 			.onChange(of: input) { _, value in
-				let parsed = Self.parse(value)
-				values = parsed.isEmpty ? nil : parsed
+				values = separator.parse(value)
 			}
 			.onChange(of: values) { _, value in
-				if Self.parse(input) != (value ?? []) {
-					input = value?.joined(separator: ", ") ?? ""
+				if separator.parse(input) != value {
+					input = value.joined(separator: separator.joiner)
 				}
 			}
 	}
+}
 
-	private static func parse(_ value: String) -> [String] {
-		value.split(separator: ",")
-			.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-			.filter { !$0.isEmpty }
+private struct DirectoryTraitField: View {
+	let title: String
+	@Binding var values: [String]?
+
+	var body: some View {
+		TokenListField(
+			title: title,
+			values: Binding(
+				get: { values ?? [] },
+				set: { values = $0.isEmpty ? nil : $0 }
+			),
+			separator: .comma
+		)
 	}
 }

@@ -65,12 +65,15 @@ final class DirectorySummaryService {
 
 	private(set) var currentSummary: DirectorySummary?
 	private var scanTask: Task<Void, Never>?
+	private var scanGeneration: UInt64 = 0
 	private var cache: [String: CacheEntry] = [:]
 	private var cacheOrder: [String] = []
 	private let maxCacheEntries = 64
 
 	func summarize(directoryURL: URL?) {
 		scanTask?.cancel()
+		scanGeneration &+= 1
+		let generation = scanGeneration
 		guard let directoryURL else {
 			currentSummary = nil
 			return
@@ -94,30 +97,33 @@ final class DirectorySummaryService {
 			wasTruncated: false
 		)
 
-		scanTask = Task { [weak self] in
-			let summary = await Task.detached(priority: .userInitiated) {
-				Self.computeSummary(
-					for: directoryURL,
-					isCancelled: { Task.isCancelled },
-					onProgress: { partial in
-						Task { @MainActor [weak self] in
-							guard !Task.isCancelled, let self, self.currentSummary?.directoryURL == directoryURL else { return }
-							self.currentSummary = partial
-						}
+		scanTask = Task.detached(priority: .userInitiated) { [weak self] in
+			let summary = Self.computeSummary(
+				for: directoryURL,
+				isCancelled: { Task.isCancelled },
+				onProgress: { partial in
+					Task { @MainActor [weak self] in
+						guard let self, self.scanGeneration == generation,
+							  self.currentSummary?.isScanning == true else { return }
+						self.currentSummary = partial
 					}
-				)
-			}.value
+				}
+			)
 
-			guard !Task.isCancelled, let self else { return }
-			self.currentSummary = summary
-			if !summary.wasTruncated {
-				self.storeCache(summary, modDate: modDate, for: path)
+			guard !Task.isCancelled else { return }
+			await MainActor.run { [weak self] in
+				guard let self, self.scanGeneration == generation else { return }
+				self.currentSummary = summary
+				if !summary.wasTruncated {
+					self.storeCache(summary, modDate: modDate, for: path)
+				}
 			}
 		}
 	}
 
 	func clear() {
 		scanTask?.cancel()
+		scanGeneration &+= 1
 		currentSummary = nil
 	}
 

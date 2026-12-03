@@ -16,11 +16,39 @@ final class LauncherCommandsTests: XCTestCase {
 		for (input, expected) in addresses {
 			XCTAssertEqual(QueryRouter.classifyMode(query: input, keywords: []), .webURL(URL(string: expected)!), input)
 		}
-		for input in ["example.org setup", "someone@example.org", "https://", "example..org", "ftp://example.org", "12.5", "Safari"] {
+		for input in [
+			"example.org setup", "someone@example.org", "https://", "example..org",
+			"ftp://example.org", "12.5", "Safari",
+			"README.md", "Package.swift", "config.json", "a.b", "foo.v2"
+		] {
 			XCTAssertEqual(QueryRouter.classifyMode(query: input, keywords: []), .search, input)
 		}
 		XCTAssertEqual(QueryRouter.classifyMode(query: "!open https://example.org", keywords: []),
 			.shellCommand(command: "open https://example.org"))
+	}
+
+	func testBoundedCommandStreamsLargeStdinWithoutDeadlock() async throws {
+		let payload = Data(repeating: UInt8(ascii: "x"), count: 160 * 1024)
+		let output = try await BoundedCommand.run(
+			"/bin/cat",
+			arguments: [],
+			timeout: .seconds(5),
+			byteLimit: 200 * 1024,
+			input: payload
+		)
+		XCTAssertFalse(output.timedOut)
+		XCTAssertEqual(output.status, 0)
+		XCTAssertEqual(output.data.count, payload.count)
+	}
+
+	func testFeedbackShowCancelsActiveOperation() {
+		let feedback = LauncherFeedback()
+		var cancelled = false
+		feedback.showProgress("Working…") { cancelled = true }
+		XCTAssertTrue(feedback.hasActiveProgress)
+		feedback.show("Replaced")
+		XCTAssertTrue(cancelled)
+		XCTAssertFalse(feedback.hasActiveProgress)
 	}
 
 	func testDirectWebAddressResultsOfferDefaultAndAlternativeBrowsers() throws {

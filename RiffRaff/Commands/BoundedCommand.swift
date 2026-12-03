@@ -35,7 +35,8 @@ nonisolated enum BoundedCommand {
 		let reader = pipe.fileHandleForReading
 		defer { try? reader.close() }
 		let fd = reader.fileDescriptor
-		guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
+		let readFlags = fcntl(fd, F_GETFL)
+		guard readFlags != -1, fcntl(fd, F_SETFL, readFlags | O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
 		let deadline = ContinuousClock.now + timeout
 		try process.run()
 		try? pipe.fileHandleForWriting.close()
@@ -46,18 +47,63 @@ nonisolated enum BoundedCommand {
 			}
 		}
 
-		if let input, let writer = inputPipe?.fileHandleForWriting {
-			defer { try? writer.close() }
-			try? inputPipe?.fileHandleForReading.close()
-			guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { throw POSIXError(.EIO) }
-			try writer.write(contentsOf: input)
+		var writerHandle: FileHandle?
+		if let inputPipe {
+			try? inputPipe.fileHandleForReading.close()
+			let writer = inputPipe.fileHandleForWriting
+			let writeFD = writer.fileDescriptor
+			let writeFlags = fcntl(writeFD, F_GETFL)
+			guard writeFlags != -1,
+				  fcntl(writeFD, F_SETFL, writeFlags | O_NONBLOCK) != -1,
+				  fcntl(writeFD, F_SETNOSIGPIPE, 1) != -1 else {
+				try? writer.close()
+				throw POSIXError(.EIO)
+			}
+			if let input, !input.isEmpty {
+				writerHandle = writer
+			} else {
+				try? writer.close()
+			}
 		}
+		defer { try? writerHandle?.close() }
+
+		var inputOffset = 0
 		var output = Data()
 		var buffer = [UInt8](repeating: 0, count: 16 * 1024)
 		var truncated = false
 		var eof = false
 		while ContinuousClock.now < deadline {
 			try Task.checkCancellation()
+			var madeProgress = false
+
+			if let input, let writer = writerHandle {
+				let remaining = input.count - inputOffset
+				if remaining > 0 {
+					let written = input.withUnsafeBytes { rawBuffer -> Int in
+						guard let base = rawBuffer.baseAddress else { return 0 }
+						return Darwin.write(writer.fileDescriptor, base.advanced(by: inputOffset), remaining)
+					}
+					if written > 0 {
+						inputOffset += written
+						madeProgress = true
+						if inputOffset >= input.count {
+							try? writer.close()
+							writerHandle = nil
+						}
+					} else if written < 0 {
+						if errno == EPIPE {
+							try? writer.close()
+							writerHandle = nil
+						} else if errno != EAGAIN && errno != EINTR {
+							throw POSIXError(.EIO)
+						}
+					}
+				} else {
+					try? writer.close()
+					writerHandle = nil
+				}
+			}
+
 			let count = eof ? 0 : read(fd, &buffer, buffer.count)
 			if count > 0 {
 				let room = byteLimit - output.count
@@ -66,12 +112,17 @@ nonisolated enum BoundedCommand {
 					truncated = true
 					if stopAtLimit { return Output(data: output, status: 0, truncated: true, timedOut: false) }
 				}
-				continue
+				madeProgress = true
+			} else if count == 0 {
+				eof = true
+			} else if errno != EAGAIN && errno != EINTR {
+				throw POSIXError(.EIO)
 			}
-			if count == 0 { eof = true }
-			if count < 0 && errno != EAGAIN && errno != EINTR { throw POSIXError(.EIO) }
-			if eof && !process.isRunning {
-				return Output(data: output, status: process.terminationStatus, truncated: truncated, timedOut: false)
+
+			if madeProgress { continue }
+			if !process.isRunning && (eof || (count < 0 && errno == EAGAIN)) {
+				let status = process.terminationReason == .uncaughtSignal ? 128 + process.terminationStatus : process.terminationStatus
+				return Output(data: output, status: status, truncated: truncated, timedOut: false)
 			}
 			try await Task.sleep(for: .milliseconds(25))
 		}

@@ -104,17 +104,10 @@ private struct WorkflowRuleEditor: View {
 					TextField("Keyword", text: $rule.keyword)
 						.font(.body.monospaced())
 				} else {
-					TextField(
-						"Markers / Extensions (comma-separated, empty = all)",
-						text: Binding(
-							get: { rule.markerFiles.joined(separator: ", ") },
-							set: { raw in
-								rule.markerFiles = raw
-									.split(separator: ",")
-									.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-									.filter { !$0.isEmpty }
-							}
-						)
+					TokenListField(
+						title: "Markers / Extensions (comma-separated, empty = all)",
+						values: $rule.markerFiles,
+						separator: .comma
 					)
 					.font(.body.monospaced())
 				}

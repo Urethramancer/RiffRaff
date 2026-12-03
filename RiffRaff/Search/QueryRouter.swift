@@ -319,6 +319,16 @@ final class QueryRouter {
 		}
 	}
 
+	private static let commonFileExtensions: Set<String> = [
+		"swift", "json", "yaml", "yml", "toml", "xml", "plist", "txt", "md", "markdown", "rst",
+		"pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "mp3", "mp4", "mov", "wav",
+		"zip", "tar", "gz", "bz2", "xz", "dmg", "pkg", "app", "ipa", "xcproj", "xcodeproj",
+		"xcworkspace", "pbxproj", "cpp", "hpp", "rs", "go", "py", "rb", "js", "ts", "tsx", "jsx",
+		"css", "scss", "html", "htm", "sh", "zsh", "bash", "sql", "csv", "tsv", "log", "ini",
+		"cfg", "conf", "env", "lock", "bak", "tmp", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+		"pages", "numbers", "key", "rtf", "pxd", "psd", "sketch", "fig", "ttf", "otf", "woff", "woff2"
+	]
+
 	private static func directWebURL(_ input: String) -> URL? {
 		let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
 		let scheme = value.prefix(while: { $0.isASCII && $0.isLetter }).lowercased()
@@ -332,11 +342,16 @@ final class QueryRouter {
 		}
 		let domain = host.hasSuffix(".") ? host.dropLast() : host[...]
 		let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
-		guard labels.count >= 2, labels.last?.first?.isLetter == true,
+		guard labels.count >= 2,
+			let tld = labels.last, tld.count >= 2, tld.allSatisfy({ $0.isASCII && $0.isLetter }),
 			labels.allSatisfy({ label in
 				!label.isEmpty && label.first != "-" && label.last != "-"
 					&& label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
 			}) else { return nil }
+		let hasExplicitURLSyntax = value.contains("/") || value.contains(":") || value.contains("?") || value.contains("#")
+		if !hasExplicitURLSyntax && labels.count == 2 && commonFileExtensions.contains(tld.lowercased()) {
+			return nil
+		}
 		return url
 	}
 
