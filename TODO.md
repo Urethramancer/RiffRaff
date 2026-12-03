@@ -7,4 +7,4 @@
 - Define literal shell arguments for dynamic workflow values and protect any legacy raw shell expansion.
 - Make persistent clipboard capture opt-in, keep sensitive output out of history, and make clear and permission handling durable.
 - Isolate Git inspection and hosted tests, bound command output and conversion buffers, and shorten the lifetime of shell text.
-- Remove unused release entitlements and redact private paths in logs. See the [security audit](docs/Security-Audit.md).
+- Remove unused release entitlements and redact private paths in logs.
