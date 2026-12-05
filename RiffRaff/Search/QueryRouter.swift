@@ -38,6 +38,7 @@ final class QueryRouter {
 	private let alternativeApps: AlternativeAppsService
 	private let clipboardHistory: ClipboardHistoryService?
 	private let processTracker: LaunchedProcessTracker?
+	private let locale: Locale
 	private let shellCommands = ShellCommandService()
 	private(set) var shellDirectory: URL?
 	private var contextTarget: (command: String, url: URL)?
@@ -58,7 +59,8 @@ final class QueryRouter {
 		pathBrowser: PathBrowserService,
 		clipboardHistory: ClipboardHistoryService? = nil,
 		processTracker: LaunchedProcessTracker? = nil,
-		alternativeApps: AlternativeAppsService = AlternativeAppsService()
+		alternativeApps: AlternativeAppsService = AlternativeAppsService(),
+		locale: Locale = .autoupdatingCurrent
 	) {
 		self.configStore = configStore
 		self.usageTracker = usageTracker
@@ -67,6 +69,7 @@ final class QueryRouter {
 		self.alternativeApps = alternativeApps
 		self.clipboardHistory = clipboardHistory
 		self.processTracker = processTracker
+		self.locale = locale
 	}
 
 	private static func command(in query: String) -> String? {
@@ -475,12 +478,12 @@ final class QueryRouter {
 		}
 	}
 
-	func evaluateCalculation(locale: Locale = .current) -> String? {
+	func evaluateCalculation(locale: Locale? = nil) -> String? {
 		guard case .search = mode else { return nil }
 		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 		return MathEvaluator.evaluate(
 			trimmed,
-			locale: locale,
+			locale: locale ?? self.locale,
 			allowBothDecimalSeparators: configStore.config.calculatorAllowBothDecimalSeparators
 		)
 	}
@@ -488,6 +491,7 @@ final class QueryRouter {
 	private func calculatorItems(for query: String) -> [LauncherItem] {
 		guard let result = MathEvaluator.evaluate(
 			query,
+			locale: locale,
 			allowBothDecimalSeparators: configStore.config.calculatorAllowBothDecimalSeparators
 		) else { return [] }
 		let expr = query.hasPrefix("=")

@@ -298,22 +298,39 @@ final class RiffRaffTests: XCTestCase {
 
 		let configStore = ConfigStore(configFileURL: tempDir.appendingPathComponent("config.json"))
 		let usageTracker = UsageTracker(historyFileURL: tempDir.appendingPathComponent("history.json"))
+		let enUS = Locale(identifier: "en_US")
 		let router = QueryRouter(
 			configStore: configStore,
 			usageTracker: usageTracker,
 			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true),
-			pathBrowser: PathBrowserService(usageTracker: usageTracker)
+			pathBrowser: PathBrowserService(usageTracker: usageTracker),
+			locale: enUS
 		)
 
-		let enUS = Locale(identifier: "en_US")
 		router.query = "12 + 34"
-		XCTAssertEqual(router.evaluateCalculation(locale: enUS), "46")
+		XCTAssertEqual(router.evaluateCalculation(), "46")
+		XCTAssertEqual(router.results.first?.kind, .utility(.calculator(expression: "12 + 34", result: "46")))
 
 		router.query = "1,5 + 2.5"
-		XCTAssertNil(router.evaluateCalculation(locale: enUS))
+		XCTAssertNil(router.evaluateCalculation())
 
 		configStore.config.calculatorAllowBothDecimalSeparators = true
-		XCTAssertEqual(router.evaluateCalculation(locale: enUS), "4")
+		router.refresh()
+		XCTAssertEqual(router.evaluateCalculation(), "4")
+		XCTAssertEqual(router.results.first?.kind, .utility(.calculator(expression: "1,5 + 2.5", result: "4")))
+
+		let nbNO = Locale(identifier: "nb_NO")
+		let norwegianRouter = QueryRouter(
+			configStore: configStore,
+			usageTracker: usageTracker,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true),
+			pathBrowser: PathBrowserService(usageTracker: usageTracker),
+			locale: nbNO
+		)
+		configStore.config.calculatorAllowBothDecimalSeparators = false
+		norwegianRouter.query = "1,5 + 2,25"
+		XCTAssertEqual(norwegianRouter.evaluateCalculation(), "3,75")
+		XCTAssertEqual(norwegianRouter.results.first?.kind, .utility(.calculator(expression: "1,5 + 2,25", result: "3,75")))
 
 		router.query = "!echo 1+1"
 		XCTAssertNil(router.evaluateCalculation(locale: enUS))
