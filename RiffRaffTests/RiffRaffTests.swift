@@ -287,6 +287,46 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertNil(MathEvaluator.evaluate("1,23.45 + 1", locale: enUS, allowBothDecimalSeparators: true))
 		XCTAssertNil(MathEvaluator.evaluate("1.23,45 + 1", locale: nbNO, allowBothDecimalSeparators: true))
 		XCTAssertNil(MathEvaluator.evaluate("1,234.56.78 + 1", locale: enUS, allowBothDecimalSeparators: true))
+
+		// Space / NBSP / narrow NBSP thousands separators and trailing '='
+		XCTAssertEqual(MathEvaluator.evaluate("1 000 + 500", locale: nbNO), "1500")
+		XCTAssertEqual(MathEvaluator.evaluate("1\u{00A0}234,56 + 0,44", locale: nbNO), "1235")
+		XCTAssertEqual(MathEvaluator.evaluate("1\u{202F}234\u{202F}567,5 + 0,5", locale: nbNO), "1234568")
+		XCTAssertEqual(MathEvaluator.evaluate("1 234.56 + 0.44", locale: enUS), "1235")
+		XCTAssertEqual(MathEvaluator.evaluate("1\u{00A0}234,5 + 1.5", locale: enUS, allowBothDecimalSeparators: true), "1236")
+		XCTAssertNil(MathEvaluator.evaluate("1 23 + 1", locale: nbNO))
+		XCTAssertNil(MathEvaluator.evaluate("1 2345 + 1", locale: nbNO))
+		XCTAssertNil(MathEvaluator.evaluate("1234 567 + 1", locale: nbNO))
+		XCTAssertEqual(MathEvaluator.evaluate("12 + 34=", locale: enUS), "46")
+		XCTAssertNil(MathEvaluator.evaluate("=", locale: enUS))
+	}
+
+	func testConfigDecodeDefaultsStayAlignedWithMemberwiseInit() throws {
+		let decoded = try JSONDecoder().decode(RiffRaffConfig.self, from: Data("{}".utf8))
+		let defaults = RiffRaffConfig.defaultConfig
+		XCTAssertEqual(decoded.hotKey, defaults.hotKey)
+		XCTAssertEqual(decoded.maxResults, defaults.maxResults)
+		XCTAssertEqual(decoded.applicationDirectories, defaults.applicationDirectories)
+		XCTAssertEqual(decoded.clipboardHistoryEnabled, defaults.clipboardHistoryEnabled)
+		XCTAssertEqual(decoded.clipboardHistoryLimit, defaults.clipboardHistoryLimit)
+		XCTAssertEqual(decoded.clipboardKeyword, defaults.clipboardKeyword)
+		XCTAssertEqual(decoded.includeSteamGames, defaults.includeSteamGames)
+		XCTAssertEqual(decoded.excludedPathPatterns, defaults.excludedPathPatterns)
+		XCTAssertEqual(decoded.useCustomCommandPath, defaults.useCustomCommandPath)
+		XCTAssertEqual(decoded.customCommandPathDirectories, defaults.customCommandPathDirectories)
+		XCTAssertEqual(decoded.shellWorkingDirectory, defaults.shellWorkingDirectory)
+		XCTAssertEqual(decoded.pathCompletionMode, defaults.pathCompletionMode)
+		XCTAssertEqual(decoded.uiScalePercent, defaults.uiScalePercent)
+		XCTAssertEqual(decoded.searchFieldScalePercent, defaults.searchFieldScalePercent)
+		XCTAssertEqual(decoded.confirmAppQuit, defaults.confirmAppQuit)
+		XCTAssertEqual(decoded.confirmAppForceQuit, defaults.confirmAppForceQuit)
+		XCTAssertEqual(decoded.inputHistoryLimit, defaults.inputHistoryLimit)
+		XCTAssertEqual(decoded.calculatorAllowBothDecimalSeparators, defaults.calculatorAllowBothDecimalSeparators)
+
+		var modified = defaults
+		modified.calculatorAllowBothDecimalSeparators = true
+		let roundTripped = try JSONDecoder().decode(RiffRaffConfig.self, from: JSONEncoder().encode(modified))
+		XCTAssertTrue(roundTripped.calculatorAllowBothDecimalSeparators)
 	}
 
 	func testCalculatorConfigDefaultAndQueryRouterEvaluation() throws {

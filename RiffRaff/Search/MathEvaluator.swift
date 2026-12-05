@@ -11,6 +11,9 @@ nonisolated enum MathEvaluator {
 		if expr.hasPrefix("=") {
 			expr = String(expr.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
 		}
+		if expr.hasSuffix("=") {
+			expr = String(expr.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+		}
 		guard !expr.isEmpty else { return nil }
 
 		// Require at least one operator or function call so plain numbers don't trigger calculator mode
@@ -163,39 +166,79 @@ nonisolated enum MathEvaluator {
 			return ch == decimalSeparator
 		}
 
+		private func isGroupingSpace(_ ch: Character) -> Bool {
+			ch == " " || ch == "\u{00A0}" || ch == "\u{202F}"
+		}
+
+		private func hasSpaceThousandsGroup(at pos: Int) -> Bool {
+			guard pos + 3 < chars.count, isGroupingSpace(chars[pos]) else { return false }
+			guard chars[pos + 1].isNumber, chars[pos + 2].isNumber, chars[pos + 3].isNumber else { return false }
+			if pos + 4 < chars.count, chars[pos + 4].isNumber { return false }
+			return true
+		}
+
 		private mutating func parseNumber() -> Double? {
 			if !allowBothDecimalSeparators {
-				let start = index
+				var buffer: [Character] = []
 				var seenSeparator = false
 				var hasDigit = false
+				var leadingDigits = 0
+				var usedSpaceGrouping = false
 				while index < chars.count {
 					let c = chars[index]
 					if c.isNumber {
 						hasDigit = true
+						if !seenSeparator && !usedSpaceGrouping { leadingDigits += 1 }
+						buffer.append(c)
 						index += 1
+					} else if !seenSeparator,
+							  (usedSpaceGrouping || (1...3).contains(leadingDigits)),
+							  hasSpaceThousandsGroup(at: index) {
+						usedSpaceGrouping = true
+						hasDigit = true
+						buffer.append(chars[index + 1])
+						buffer.append(chars[index + 2])
+						buffer.append(chars[index + 3])
+						index += 4
 					} else if c == decimalSeparator && !seenSeparator {
 						seenSeparator = true
+						buffer.append(".")
 						index += 1
 					} else {
 						break
 					}
 				}
 				guard hasDigit else { return nil }
-				let raw = String(chars[start..<index])
-				let normalized = decimalSeparator == "." ? raw : raw.replacingOccurrences(of: String(decimalSeparator), with: ".")
-				return Double(normalized)
+				return Double(String(buffer))
 			}
 
-			let start = index
+			var buffer: [Character] = []
+			var seenPunctuation = false
+			var leadingDigits = 0
+			var usedSpaceGrouping = false
 			while index < chars.count {
 				let c = chars[index]
-				if c.isNumber || c == "." || c == "," {
+				if c.isNumber {
+					if !seenPunctuation && !usedSpaceGrouping { leadingDigits += 1 }
+					buffer.append(c)
+					index += 1
+				} else if !seenPunctuation,
+						  (usedSpaceGrouping || (1...3).contains(leadingDigits)),
+						  hasSpaceThousandsGroup(at: index) {
+					usedSpaceGrouping = true
+					buffer.append(chars[index + 1])
+					buffer.append(chars[index + 2])
+					buffer.append(chars[index + 3])
+					index += 4
+				} else if c == "." || c == "," {
+					seenPunctuation = true
+					buffer.append(c)
 					index += 1
 				} else {
 					break
 				}
 			}
-			return Self.parseFlexibleNumber(chars[start..<index])
+			return Self.parseFlexibleNumber(buffer[...])
 		}
 
 		private static func parseFlexibleNumber(_ slice: ArraySlice<Character>) -> Double? {
