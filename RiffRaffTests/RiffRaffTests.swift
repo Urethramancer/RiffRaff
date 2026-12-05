@@ -317,6 +317,14 @@ final class RiffRaffTests: XCTestCase {
 
 		router.query = "!echo 1+1"
 		XCTAssertNil(router.evaluateCalculation(locale: enUS))
+
+		// Typing a leading '=' (empty field, cursor at start, leading whitespace, or active selection) must not evaluate
+		XCTAssertFalse(SearchField.shouldEvaluateOnEquals(text: "", selectedRange: NSRange(location: 0, length: 0)))
+		XCTAssertFalse(SearchField.shouldEvaluateOnEquals(text: "2 + 2", selectedRange: NSRange(location: 0, length: 0)))
+		XCTAssertFalse(SearchField.shouldEvaluateOnEquals(text: "  2 + 2", selectedRange: NSRange(location: 2, length: 0)))
+		XCTAssertFalse(SearchField.shouldEvaluateOnEquals(text: "2 + 2", selectedRange: NSRange(location: 0, length: 5)))
+		XCTAssertTrue(SearchField.shouldEvaluateOnEquals(text: "2 + 2", selectedRange: NSRange(location: 5, length: 0)))
+		XCTAssertTrue(SearchField.shouldEvaluateOnEquals(text: "= 2 + 2", selectedRange: NSRange(location: 7, length: 0)))
 	}
 
 	func testCommandOutputSanitization() {

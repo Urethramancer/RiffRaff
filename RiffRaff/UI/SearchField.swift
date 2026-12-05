@@ -87,6 +87,15 @@ struct SearchField: NSViewRepresentable {
 	var scale: CGFloat = 1.0
 	let handlers: SearchFieldKeyHandlers
 
+	static func shouldEvaluateOnEquals(text: String, selectedRange: NSRange?) -> Bool {
+		guard let selectedRange, selectedRange.length == 0, selectedRange.location > 0 else {
+			return false
+		}
+		let nsText = text as NSString
+		let prefixLength = min(selectedRange.location, nsText.length)
+		return nsText.substring(to: prefixLength).contains(where: { !$0.isWhitespace })
+	}
+
 	func makeCoordinator() -> Coordinator {
 		Coordinator(text: $text, handlers: handlers)
 	}
@@ -163,6 +172,7 @@ struct SearchField: NSViewRepresentable {
 				if event.characters == "!", modifiers.intersection([.command, .control, .option]).isEmpty,
 					self.handlers.onBang() { return nil }
 				if event.characters == "=", modifiers.intersection([.command, .control, .option]).isEmpty,
+					SearchField.shouldEvaluateOnEquals(text: field.stringValue, selectedRange: field.currentEditor()?.selectedRange),
 					self.handlers.onEquals() { return nil }
 				return event
 			}
