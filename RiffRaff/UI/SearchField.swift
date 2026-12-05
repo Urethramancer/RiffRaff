@@ -15,6 +15,7 @@ struct SearchFieldKeyHandlers {
 	var onHistoryForward: () -> Bool
 	var onCancel: () -> Void
 	var onBang: () -> Bool
+	var onEquals: () -> Bool
 	var onFinderFolder: () -> Void
 	var onBrowseWorkflows: () -> Bool
 	var onBrowseFileTools: () -> Bool
@@ -161,6 +162,8 @@ struct SearchField: NSViewRepresentable {
 				}
 				if event.characters == "!", modifiers.intersection([.command, .control, .option]).isEmpty,
 					self.handlers.onBang() { return nil }
+				if event.characters == "=", modifiers.intersection([.command, .control, .option]).isEmpty,
+					self.handlers.onEquals() { return nil }
 				return event
 			}
 		}

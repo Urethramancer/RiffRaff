@@ -475,8 +475,21 @@ final class QueryRouter {
 		}
 	}
 
+	func evaluateCalculation(locale: Locale = .current) -> String? {
+		guard case .search = mode else { return nil }
+		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		return MathEvaluator.evaluate(
+			trimmed,
+			locale: locale,
+			allowBothDecimalSeparators: configStore.config.calculatorAllowBothDecimalSeparators
+		)
+	}
+
 	private func calculatorItems(for query: String) -> [LauncherItem] {
-		guard let result = MathEvaluator.evaluate(query) else { return [] }
+		guard let result = MathEvaluator.evaluate(
+			query,
+			allowBothDecimalSeparators: configStore.config.calculatorAllowBothDecimalSeparators
+		) else { return [] }
 		let expr = query.hasPrefix("=")
 			? String(query.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
 			: query
@@ -487,7 +500,7 @@ final class QueryRouter {
 				id: "util:calc:\(expr)",
 				kind: .utility(.calculator(expression: expr, result: result)),
 				title: "= \(result)",
-				subtitle: "\(expr)  •  Press ↩ or ⌘C to copy",
+				subtitle: "\(expr)  •  Press = to fill, ↩ or ⌘C to copy",
 				url: nil,
 				uti: nil,
 				score: 1400.0,

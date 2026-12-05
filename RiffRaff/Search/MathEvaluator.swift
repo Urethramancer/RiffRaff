@@ -2,7 +2,11 @@ import Foundation
 
 /// Safe, crash-free recursive-descent arithmetic evaluator for inline launcher calculations.
 nonisolated enum MathEvaluator {
-	static func evaluate(_ input: String) -> String? {
+	static func evaluate(
+		_ input: String,
+		locale: Locale = .current,
+		allowBothDecimalSeparators: Bool = false
+	) -> String? {
 		var expr = input.trimmingCharacters(in: .whitespacesAndNewlines)
 		if expr.hasPrefix("=") {
 			expr = String(expr.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -14,20 +18,25 @@ nonisolated enum MathEvaluator {
 			|| expr.localizedCaseInsensitiveContains("sqrt")
 		guard hasOperator else { return nil }
 
-		var parser = Parser(expr)
+		let decimalSeparator = locale.decimalSeparator?.first ?? "."
+		var parser = Parser(
+			expr,
+			decimalSeparator: decimalSeparator,
+			allowBothDecimalSeparators: allowBothDecimalSeparators
+		)
 		guard let value = parser.parseExpression(), parser.atEnd(), value.isFinite else {
 			return nil
 		}
 
-		// Avoid showing a result identical to a bare literal like "(5)"? Actually "(5)" -> "5" is fine.
-		return formatNumber(value)
+		return formatNumber(value, locale: locale)
 	}
 
-	private static func formatNumber(_ value: Double) -> String {
+	private static func formatNumber(_ value: Double, locale: Locale) -> String {
 		if value.rounded(.towardZero) == value, abs(value) < Double(Int64.max / 2) {
 			return String(Int64(value))
 		}
 		let formatter = NumberFormatter()
+		formatter.locale = locale
 		formatter.numberStyle = .decimal
 		formatter.usesGroupingSeparator = false
 		formatter.maximumFractionDigits = 8
@@ -37,10 +46,14 @@ nonisolated enum MathEvaluator {
 
 	private struct Parser {
 		private let chars: [Character]
+		private let decimalSeparator: Character
+		private let allowBothDecimalSeparators: Bool
 		private var index: Int = 0
 
-		init(_ input: String) {
+		init(_ input: String, decimalSeparator: Character, allowBothDecimalSeparators: Bool) {
 			self.chars = Array(input)
+			self.decimalSeparator = decimalSeparator
+			self.allowBothDecimalSeparators = allowBothDecimalSeparators
 		}
 
 		mutating func atEnd() -> Bool {
@@ -117,21 +130,8 @@ nonisolated enum MathEvaluator {
 				return inner
 			}
 
-			if ch.isNumber || ch == "." {
-				let start = index
-				var seenDot = false
-				while index < chars.count {
-					let c = chars[index]
-					if c.isNumber {
-						index += 1
-					} else if c == "." && !seenDot {
-						seenDot = true
-						index += 1
-					} else {
-						break
-					}
-				}
-				return Double(String(chars[start..<index]))
+			if isNumberStart(ch) {
+				return parseNumber()
 			}
 
 			if ch.isLetter {
@@ -155,6 +155,104 @@ nonisolated enum MathEvaluator {
 			}
 
 			return nil
+		}
+
+		private func isNumberStart(_ ch: Character) -> Bool {
+			if ch.isNumber { return true }
+			if allowBothDecimalSeparators { return ch == "." || ch == "," }
+			return ch == decimalSeparator
+		}
+
+		private mutating func parseNumber() -> Double? {
+			if !allowBothDecimalSeparators {
+				let start = index
+				var seenSeparator = false
+				var hasDigit = false
+				while index < chars.count {
+					let c = chars[index]
+					if c.isNumber {
+						hasDigit = true
+						index += 1
+					} else if c == decimalSeparator && !seenSeparator {
+						seenSeparator = true
+						index += 1
+					} else {
+						break
+					}
+				}
+				guard hasDigit else { return nil }
+				let raw = String(chars[start..<index])
+				let normalized = decimalSeparator == "." ? raw : raw.replacingOccurrences(of: String(decimalSeparator), with: ".")
+				return Double(normalized)
+			}
+
+			let start = index
+			while index < chars.count {
+				let c = chars[index]
+				if c.isNumber || c == "." || c == "," {
+					index += 1
+				} else {
+					break
+				}
+			}
+			return Self.parseFlexibleNumber(chars[start..<index])
+		}
+
+		private static func parseFlexibleNumber(_ slice: ArraySlice<Character>) -> Double? {
+			guard slice.contains(where: \.isNumber) else { return nil }
+			let dotPositions = slice.indices.filter { slice[$0] == "." }
+			let commaPositions = slice.indices.filter { slice[$0] == "," }
+			let totalSeparators = dotPositions.count + commaPositions.count
+
+			if totalSeparators == 0 {
+				return Double(String(slice))
+			}
+
+			if totalSeparators == 1 {
+				let normalized = String(slice.map { $0 == "," ? "." : $0 })
+				return Double(normalized)
+			}
+
+			if dotPositions.isEmpty || commaPositions.isEmpty {
+				let separator: Character = dotPositions.isEmpty ? "," : "."
+				let groups = slice.split(separator: separator, omittingEmptySubsequences: false)
+				guard isValidThousandsGrouping(groups) else { return nil }
+				let joined = groups.map { String($0) }.joined()
+				return Double(joined)
+			}
+
+			guard let lastDot = dotPositions.last, let lastComma = commaPositions.last else { return nil }
+			let decimalSep: Character = lastDot > lastComma ? "." : ","
+			let groupSep: Character = decimalSep == "." ? "," : "."
+			let decimalPositions = decimalSep == "." ? dotPositions : commaPositions
+			let groupPositions = groupSep == "." ? dotPositions : commaPositions
+
+			guard decimalPositions.count == 1,
+				  let decimalIndex = decimalPositions.first,
+				  let lastGroupIndex = groupPositions.last,
+				  decimalIndex > lastGroupIndex else {
+				return nil
+			}
+
+			let integerSlice = slice[..<decimalIndex]
+			let fractionSlice = slice[slice.index(after: decimalIndex)...]
+			guard !fractionSlice.isEmpty, fractionSlice.allSatisfy(\.isNumber) else { return nil }
+
+			let groups = integerSlice.split(separator: groupSep, omittingEmptySubsequences: false)
+			guard isValidThousandsGrouping(groups) else { return nil }
+
+			let integerDigits = groups.map { String($0) }.joined()
+			return Double("\(integerDigits).\(String(fractionSlice))")
+		}
+
+		private static func isValidThousandsGrouping(_ groups: [ArraySlice<Character>]) -> Bool {
+			guard groups.count >= 2,
+				  let first = groups.first,
+				  (1...3).contains(first.count),
+				  first.allSatisfy(\.isNumber) else {
+				return false
+			}
+			return groups.dropFirst().allSatisfy { $0.count == 3 && $0.allSatisfy(\.isNumber) }
 		}
 	}
 }

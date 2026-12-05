@@ -149,6 +149,19 @@ struct SearchSettingsTab: View {
 					.font(.caption)
 					.foregroundStyle(.secondary)
 			}
+
+			Section("Calculator") {
+				Toggle("Accept Both . and , as Decimal Separators", isOn: Binding(
+					get: { configStore.config.calculatorAllowBothDecimalSeparators },
+					set: {
+						configStore.config.calculatorAllowBothDecimalSeparators = $0
+						configStore.save()
+					}
+				))
+				Text("Uses your locale’s decimal separator (\(Locale.current.decimalSeparator ?? ".")) by default. Allowing both can misparse ambiguous numbers.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+			}
 		}
 		.formStyle(.grouped)
 	}

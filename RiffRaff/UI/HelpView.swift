@@ -78,7 +78,7 @@ struct HelpView: View {
 				shortcutRow("!command", "Run a shell command in the transient output drawer")
 				shortcutRow("@command", "Run internal Riff-Raff commands (@help, @quit)")
 				shortcutRow("cb", "Search persistent clipboard history")
-				shortcutRow("=expr", "Inline calculator (e.g. 24 * 17 or = sqrt(81) + 1)")
+				shortcutRow("=expr / expr=", "Inline calculator (e.g. 24 * 17 or = sqrt(81) + 1; press = to place result in search bar)")
 			}
 
 		case .search:

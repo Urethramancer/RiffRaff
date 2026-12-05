@@ -497,6 +497,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var macOSShortcuts: [String: String]
 	var webSearchEnabled: Bool
 	var inputHistoryLimit: Int
+	var calculatorAllowBothDecimalSeparators: Bool
 
 	static let defaultWebSearchTemplate = "https://duckduckgo.com/?q={query}"
 	static let defaultInputHistoryLimit = 50
@@ -524,7 +525,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		confirmAppForceQuit: Bool = true,
 		macOSShortcuts: [String: String] = [:],
 		webSearchEnabled: Bool = true,
-		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit
+		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit,
+		calculatorAllowBothDecimalSeparators: Bool = false
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -548,6 +550,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.macOSShortcuts = macOSShortcuts
 		self.webSearchEnabled = webSearchEnabled
 		self.inputHistoryLimit = Self.clampedInputHistoryLimit(inputHistoryLimit)
+		self.calculatorAllowBothDecimalSeparators = calculatorAllowBothDecimalSeparators
 	}
 
 	init(from decoder: Decoder) throws {
@@ -589,6 +592,10 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		inputHistoryLimit = Self.clampedInputHistoryLimit(
 			try container.decodeIfPresent(Int.self, forKey: .inputHistoryLimit) ?? defaults.inputHistoryLimit
 		)
+		calculatorAllowBothDecimalSeparators = try container.decodeIfPresent(
+			Bool.self,
+			forKey: .calculatorAllowBothDecimalSeparators
+		) ?? defaults.calculatorAllowBothDecimalSeparators
 	}
 
 	private enum LegacySearchKey: String, CodingKey { case webSearchTemplate }

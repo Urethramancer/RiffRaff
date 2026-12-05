@@ -256,13 +256,67 @@ final class RiffRaffTests: XCTestCase {
 	}
 
 	func testMathEvaluator() {
-		XCTAssertEqual(MathEvaluator.evaluate("24 * 17"), "408")
-		XCTAssertEqual(MathEvaluator.evaluate("= (10 + 5) / 3"), "5")
-		XCTAssertEqual(MathEvaluator.evaluate("2^10"), "1024")
-		XCTAssertEqual(MathEvaluator.evaluate("sqrt(81) + 1"), "10")
-		XCTAssertNil(MathEvaluator.evaluate("42"))
-		XCTAssertNil(MathEvaluator.evaluate("10 / 0"))
-		XCTAssertNil(MathEvaluator.evaluate("2 + ("))
+		let enUS = Locale(identifier: "en_US")
+		let nbNO = Locale(identifier: "nb_NO")
+
+		XCTAssertEqual(MathEvaluator.evaluate("24 * 17", locale: enUS), "408")
+		XCTAssertEqual(MathEvaluator.evaluate("= (10 + 5) / 3", locale: enUS), "5")
+		XCTAssertEqual(MathEvaluator.evaluate("2^10", locale: enUS), "1024")
+		XCTAssertEqual(MathEvaluator.evaluate("sqrt(81) + 1", locale: enUS), "10")
+		XCTAssertNil(MathEvaluator.evaluate("42", locale: enUS))
+		XCTAssertNil(MathEvaluator.evaluate("10 / 0", locale: enUS))
+		XCTAssertNil(MathEvaluator.evaluate("2 + (", locale: enUS))
+
+		// Locale default decimal separator (strict mode)
+		XCTAssertEqual(MathEvaluator.evaluate("1.5 + 2.25", locale: enUS), "3.75")
+		XCTAssertEqual(MathEvaluator.evaluate(".5 * 4", locale: enUS), "2")
+		XCTAssertNil(MathEvaluator.evaluate("1,5 + 2,25", locale: enUS))
+
+		XCTAssertEqual(MathEvaluator.evaluate("1,5 + 2,25", locale: nbNO), "3,75")
+		XCTAssertEqual(MathEvaluator.evaluate(",5 * 4", locale: nbNO), "2")
+		XCTAssertNil(MathEvaluator.evaluate("1.5 + 2.25", locale: nbNO))
+
+		// Opt-in intelligent dual-separator mode
+		XCTAssertEqual(MathEvaluator.evaluate("1,5 + 2.25", locale: enUS, allowBothDecimalSeparators: true), "3.75")
+		XCTAssertEqual(MathEvaluator.evaluate("1,5 + 2.25", locale: nbNO, allowBothDecimalSeparators: true), "3,75")
+		XCTAssertEqual(MathEvaluator.evaluate("1,234.56 + 0.44", locale: enUS, allowBothDecimalSeparators: true), "1235")
+		XCTAssertEqual(MathEvaluator.evaluate("1.234,56 + 0,44", locale: nbNO, allowBothDecimalSeparators: true), "1235")
+		XCTAssertEqual(MathEvaluator.evaluate("1,000,000 + 500", locale: enUS, allowBothDecimalSeparators: true), "1000500")
+		XCTAssertEqual(MathEvaluator.evaluate("1.000.000 + 500", locale: nbNO, allowBothDecimalSeparators: true), "1000500")
+		XCTAssertNil(MathEvaluator.evaluate("1.2.3 + 1", locale: enUS, allowBothDecimalSeparators: true))
+		XCTAssertNil(MathEvaluator.evaluate("1,23.45 + 1", locale: enUS, allowBothDecimalSeparators: true))
+		XCTAssertNil(MathEvaluator.evaluate("1.23,45 + 1", locale: nbNO, allowBothDecimalSeparators: true))
+		XCTAssertNil(MathEvaluator.evaluate("1,234.56.78 + 1", locale: enUS, allowBothDecimalSeparators: true))
+	}
+
+	func testCalculatorConfigDefaultAndQueryRouterEvaluation() throws {
+		XCTAssertFalse(RiffRaffConfig.defaultConfig.calculatorAllowBothDecimalSeparators)
+
+		let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("RiffRaffCalc-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+
+		let configStore = ConfigStore(configFileURL: tempDir.appendingPathComponent("config.json"))
+		let usageTracker = UsageTracker(historyFileURL: tempDir.appendingPathComponent("history.json"))
+		let router = QueryRouter(
+			configStore: configStore,
+			usageTracker: usageTracker,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false, scanSynchronously: true),
+			pathBrowser: PathBrowserService(usageTracker: usageTracker)
+		)
+
+		let enUS = Locale(identifier: "en_US")
+		router.query = "12 + 34"
+		XCTAssertEqual(router.evaluateCalculation(locale: enUS), "46")
+
+		router.query = "1,5 + 2.5"
+		XCTAssertNil(router.evaluateCalculation(locale: enUS))
+
+		configStore.config.calculatorAllowBothDecimalSeparators = true
+		XCTAssertEqual(router.evaluateCalculation(locale: enUS), "4")
+
+		router.query = "!echo 1+1"
+		XCTAssertNil(router.evaluateCalculation(locale: enUS))
 	}
 
 	func testCommandOutputSanitization() {

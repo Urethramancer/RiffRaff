@@ -623,6 +623,13 @@ struct LauncherView: View {
 				enterShell(in: url)
 				return true
 			},
+			onEquals: {
+				guard !feedback.isConfirmation, let result = queryRouter.evaluateCalculation() else { return false }
+				pendingSearchSubmit = nil
+				inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
+				queryRouter.query = result
+				return true
+			},
 			onFinderFolder: { targetFinderFolder() },
 			onBrowseWorkflows: {
 				guard let item = selectedItem, item.kind == .file || item.kind == .directory, let url = item.url else { return false }
