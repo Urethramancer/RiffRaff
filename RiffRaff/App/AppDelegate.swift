@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		focusLauncher: {
 			NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible })?.makeKeyAndOrderFront(nil)
 		})
+	private let faviconService = SiteFaviconService()
 	private(set) lazy var queryRouter = QueryRouter(
 		configStore: configStore,
 		usageTracker: usageTracker,
@@ -43,7 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		pathBrowser: pathBrowser,
 		clipboardHistory: clipboardHistory,
 		processTracker: processTracker,
-		alternativeApps: alternativeApps
+		alternativeApps: alternativeApps,
+		faviconService: faviconService
 	)
 	private(set) lazy var sidebarBuilder = MicroSidebarBuilder(
 		configStore: configStore,
@@ -54,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		clipboardHistory: clipboardHistory,
 		workflowRunner: workflowRunner,
 		feedback: feedback,
+		faviconService: faviconService,
 		onOpenSettings: { [weak self] tab in
 			self?.openSettings(tab)
 		},
@@ -111,6 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			enabled: configStore.config.clipboardHistoryEnabled,
 			limit: configStore.config.clipboardHistoryLimit
 		)
+		faviconService.onIconUpdated = { [weak self] in
+			guard let self, !self.queryRouter.query.isEmpty else { return }
+			self.queryRouter.refresh()
+		}
+		faviconService.sync(rules: configStore.config.keywords)
 
 		hotKeyManager.onTrigger = { [weak self] in
 			self?.panelController.toggle()
@@ -265,6 +273,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			enabled: configStore.config.clipboardHistoryEnabled,
 			limit: configStore.config.clipboardHistoryLimit
 		)
+		faviconService.onIconUpdated = { [weak self] in
+			guard let self, !self.queryRouter.query.isEmpty else { return }
+			self.queryRouter.refresh()
+		}
+		faviconService.sync(rules: configStore.config.keywords)
 		queryRouter.refreshShellIndex()
 		queryRouter.refresh()
 	}

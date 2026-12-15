@@ -11,6 +11,7 @@ struct MicroSidebarBuilder {
 	private let clipboardHistory: ClipboardHistoryService?
 	private let workflowRunner: WorkflowRunnerService?
 	private let feedback: LauncherFeedback
+	private let faviconService: SiteFaviconService?
 	private let onOpenSettings: (SettingsTab) -> Void
 	private let onOpenHelp: () -> Void
 	private let onReloadConfig: () -> Void
@@ -32,6 +33,7 @@ struct MicroSidebarBuilder {
 		clipboardHistory: ClipboardHistoryService? = nil,
 		workflowRunner: WorkflowRunnerService? = nil,
 		feedback: LauncherFeedback = LauncherFeedback(),
+		faviconService: SiteFaviconService? = nil,
 		onOpenSettings: @escaping (SettingsTab) -> Void = { _ in },
 		onOpenHelp: @escaping () -> Void = {},
 		onReloadConfig: @escaping () -> Void = {},
@@ -52,6 +54,7 @@ struct MicroSidebarBuilder {
 		self.clipboardHistory = clipboardHistory
 		self.workflowRunner = workflowRunner
 		self.feedback = feedback
+		self.faviconService = faviconService
 		self.onOpenSettings = onOpenSettings
 		self.onOpenHelp = onOpenHelp
 		self.onReloadConfig = onReloadConfig
@@ -562,8 +565,9 @@ struct MicroSidebarBuilder {
 		if let terms = webSearchTerms {
 			for engine in configStore.config.searchEngines where engine.showInSidebar != false {
 				guard let url = engine.searchURL(for: terms) else { continue }
+				let engineIcon = faviconService?.cachedIcon(for: engine) ?? symbolIcon("globe")
 				rawActions.append(MicroSidebarAction(id: "web-engine:\(engine.id)", title: engine.displayTitle,
-					subtitle: url.host, icon: symbolIcon("globe"), shortcutNumber: nil, shortcutHint: nil, section: .searchEngines) {
+					subtitle: url.host, icon: engineIcon, shortcutNumber: nil, shortcutHint: nil, section: .searchEngines) {
 					executeKeyword(rule: engine, rawArgument: terms, expandedTarget: url.absoluteString, overrideBrowserID: nil)
 					dismissPanel()
 				})

@@ -38,6 +38,7 @@ final class QueryRouter {
 	private let alternativeApps: AlternativeAppsService
 	private let clipboardHistory: ClipboardHistoryService?
 	private let processTracker: LaunchedProcessTracker?
+	private let faviconService: SiteFaviconService?
 	private let locale: Locale
 	private let shellCommands = ShellCommandService()
 	private(set) var shellDirectory: URL?
@@ -60,6 +61,7 @@ final class QueryRouter {
 		clipboardHistory: ClipboardHistoryService? = nil,
 		processTracker: LaunchedProcessTracker? = nil,
 		alternativeApps: AlternativeAppsService = AlternativeAppsService(),
+		faviconService: SiteFaviconService? = nil,
 		locale: Locale = .autoupdatingCurrent
 	) {
 		self.configStore = configStore
@@ -69,7 +71,12 @@ final class QueryRouter {
 		self.alternativeApps = alternativeApps
 		self.clipboardHistory = clipboardHistory
 		self.processTracker = processTracker
+		self.faviconService = faviconService
 		self.locale = locale
+	}
+
+	func syncFavicons() {
+		faviconService?.sync(rules: configStore.config.keywords)
 	}
 
 	private static func command(in query: String) -> String? {
@@ -404,11 +411,31 @@ final class QueryRouter {
 		}
 	}
 
+	private func browserAppIcon(for rule: KeywordRule) -> NSImage {
+		if let bundleID = rule.browserBundleID,
+		   let browser = configStore.installedBrowsers.first(where: { $0.bundleID == bundleID }) {
+			let icon = NSWorkspace.shared.icon(forFile: browser.url.path)
+			icon.size = NSSize(width: 32, height: 32)
+			return icon
+		}
+		if let probeURL = SiteFaviconService.originURL(for: rule) ?? URL(string: "https://example.com"),
+		   let defaultBrowserURL = NSWorkspace.shared.urlForApplication(toOpen: probeURL) {
+			let icon = NSWorkspace.shared.icon(forFile: defaultBrowserURL.path)
+			icon.size = NSSize(width: 32, height: 32)
+			return icon
+		}
+		let icon = NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
+			?? NSWorkspace.shared.icon(forFile: "/Applications/Safari.app")
+		icon.size = NSSize(width: 32, height: 32)
+		return icon
+	}
+
 	private func webSearchItem(for query: String, engine: KeywordRule) -> LauncherItem? {
 		guard let url = engine.searchURL(for: query) else { return nil }
+		let icon = faviconService?.cachedIcon(for: engine) ?? browserAppIcon(for: engine)
 		return LauncherItem(id: "web-search:\(engine.id):\(query)", kind: .utility(.webSearch(rule: engine, terms: query, url: url)),
 			title: "\(engine.displayTitle): \(query)", subtitle: "⌘↩  •  \(url.host ?? "Web Search")",
-			url: url, uti: nil, score: 0, icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage())
+			url: url, uti: nil, score: 0, icon: icon)
 	}
 
 	private func makeKeywordItem(rule: KeywordRule, argument: String, now: Date) -> LauncherItem {
@@ -421,12 +448,10 @@ final class QueryRouter {
 			if let bundleID = rule.browserBundleID,
 			   let browser = configStore.installedBrowsers.first(where: { $0.bundleID == bundleID }) {
 				browserLabel = browser.name
-				icon = NSWorkspace.shared.icon(forFile: browser.url.path)
 			} else {
 				browserLabel = "Default Browser"
-				icon = NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
-					?? NSWorkspace.shared.icon(forFile: "/Applications/Safari.app")
 			}
+			icon = faviconService?.cachedIcon(for: rule) ?? browserAppIcon(for: rule)
 		case .shellCommand:
 			browserLabel = rule.runInTerminal ? "Terminal" : "In-App Output"
 			icon = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil) ?? NSImage()
@@ -481,37 +506,46 @@ final class QueryRouter {
 	func evaluateCalculation(locale: Locale? = nil) -> String? {
 		guard case .search = mode else { return nil }
 		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-		return MathEvaluator.evaluate(
+		let resolvedLocale = locale ?? self.locale
+		if let result = MathEvaluator.evaluate(
 			trimmed,
-			locale: locale ?? self.locale,
+			locale: resolvedLocale,
 			allowBothDecimalSeparators: configStore.config.calculatorAllowBothDecimalSeparators
-		)
+		) {
+			return result
+		}
+		return DateCalculator.evaluateNaturalQuery(trimmed, locale: resolvedLocale)?.numericText
 	}
 
 	private func calculatorItems(for query: String) -> [LauncherItem] {
-		guard let result = MathEvaluator.evaluate(
+		if let result = MathEvaluator.evaluate(
 			query,
 			locale: locale,
 			allowBothDecimalSeparators: configStore.config.calculatorAllowBothDecimalSeparators
-		) else { return [] }
-		let expr = query.hasPrefix("=")
-			? String(query.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
-			: query
-		let icon = NSImage(systemSymbolName: "equal.square.fill", accessibilityDescription: nil) ?? NSImage()
-		icon.size = NSSize(width: 32, height: 32)
-		return [
-			LauncherItem(
-				id: "util:calc:\(expr)",
-				kind: .utility(.calculator(expression: expr, result: result)),
-				title: "= \(result)",
-				subtitle: "\(expr)  •  Press = to fill, ↩ or ⌘C to copy",
-				url: nil,
-				uti: nil,
-				score: 1400.0,
-				icon: icon,
-				matchClass: 3
-			)
-		]
+		) {
+			let expr = query.hasPrefix("=")
+				? String(query.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+				: query
+			let icon = NSImage(systemSymbolName: "equal.square.fill", accessibilityDescription: nil) ?? NSImage()
+			icon.size = NSSize(width: 32, height: 32)
+			return [
+				LauncherItem(
+					id: "util:calc:\(expr)",
+					kind: .utility(.calculator(expression: expr, result: result)),
+					title: "= \(result)",
+					subtitle: "\(expr)  •  Press = to fill, ↩ or ⌘C to copy",
+					url: nil,
+					uti: nil,
+					score: 1400.0,
+					icon: icon,
+					matchClass: 3
+				)
+			]
+		}
+		if let dateItem = DateCalculationQuery.naturalItem(for: query, locale: locale) {
+			return [dateItem]
+		}
+		return []
 	}
 
 	private func clipboardItems(filter: String, limit: Int) -> [LauncherItem] {
@@ -770,6 +804,10 @@ final class QueryRouter {
 			if results != toolItems { results = toolItems }
 			return
 		}
+		if let dateItems = DateCalculationQuery.items(command: name, argument: argument, locale: locale) {
+			if results != dateItems { results = dateItems }
+			return
+		}
 		switch name {
 		case "uptime":
 			updated = [uptimeItem()]
@@ -935,7 +973,7 @@ final class QueryRouter {
 			("internal:hide", "hide-others", .hideOthers, "@hide-others — Hide Other Apps", "Keep the app that was frontmost when the launcher opened", "eye.slash"),
 			("internal:kill", "kill-all", .killAll, "@kill-all — Quit Tracked Apps", "Review apps started by Riff-Raff before force quitting", "exclamationmark.octagon"),
 			("internal:quit", "quit", .quitApp, "@quit — Quit Riff-Raff", "Quit Riff-Raff immediately", "power")
-		] + (ConversionToolQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands +
+		] + (ConversionToolQuery.commands + DateCalculationQuery.commands + NetworkToolQuery.commands + SystemToolQuery.commands +
 			TextToolQuery.commands + DeveloperToolQuery.commands).map { command in
 			("internal:\(command.name)", command.name, .searchInternal(command.name),
 			 "@\(command.name) — \(command.title)", command.hint, command.symbol)

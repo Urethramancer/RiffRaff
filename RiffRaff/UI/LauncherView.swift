@@ -111,6 +111,7 @@ struct LauncherView: View {
 		.onChange(of: commandRunner.isDrawerVisible) { _, _ in updateSize() }
 		.onChange(of: configStore.config) { _, config in
 			inputHistory.applyLimit(config.inputHistoryLimit)
+			queryRouter.syncFavicons()
 			syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false)
 		}
 		.onChange(of: queryRouter.query) { _, input in

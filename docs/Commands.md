@@ -9,7 +9,8 @@ Type `@` in the launcher to browse built-in commands. Press Return on a result t
 | `⌘1`–`⌘9` | Run the numbered sidebar action. |
 | `⌘Y`, `⌘R`, `⌘C`, `⌘T` | Quick Look, Reveal in Finder, Copy Path or Open in Terminal. |
 | `⌘↑` | Browse the parent directory in path mode. |
-| `24 * 17` or `= sqrt(81) + 1` | Evaluate an expression and copy the result. |
+| `24 * 17`, `5% of 105` or `2500 - 12%` | Evaluate an arithmetic or percentage expression. Press `=` to place the result in the search bar, or Return / `⌘C` to copy. |
+| `days since 21st September` or `weeks since 12th of April` | Calculate elapsed or remaining time from natural-language dates. Press `=` to fill the number, or Return / `⌘C` to copy. |
 
 Path browsing shows live summaries of file types. Settings → Keywords lets you add shortcuts for web searches, shell commands and apps. Search ranks exact and prefix matches first, then uses frequency and recency within each match class.
 
@@ -20,6 +21,8 @@ Type a web address such as `http://example.org`, `https://example.org` or `examp
 Type search terms and press **Return**. Exact, prefix and acronym matches for local apps, files and folders take precedence. Otherwise Return uses the top search engine. **⌘↩** uses that engine directly. Use **Settings → Search → Web Search** to turn off general web search.
 
 In **Settings → Keywords**, add or edit a rule with **Action Kind → URL Template**. Enter a keyword using letters, the HTTP(S) URL, and the query portion that follows `?`. Use `{query}` for encoded terms or `{raw}` for literal text. Choose **System Default Browser** or an installed browser. Drag the engines into order. The first valid engine is the default. Enable **Show in Sidebar** on the engines you want to use with **⌘1–⌘9**.
+
+URL keyword shortcuts automatically fetch and cache each site's favicon for display in the results list and sidebar. If a site icon cannot be fetched, Riff-Raff displays the configured (or default) browser app icon and retries periodically.
 
 | Type | Keyword | URL | Query after `?` |
 | --- | --- | --- | --- |
@@ -58,6 +61,23 @@ In **Settings → Shell**, **PATH Completion** defaults to **Full PATH**. Choose
 | `@kill-all` | Review live apps started by Riff-Raff, then press Return again to force quit the listed instances. Escape cancels. |
 
 Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` requests a quit, and `⌘K` force quits. Quit confirmations follow the General settings. Riff-Raff reports when a request is accepted and when the app exits.
+
+## Date and time calculations
+
+Type plain-language date or time queries directly in the search bar, such as `days since 21st September`, `weeks since 12th of April`, `days since June 2 2023`, `days until xmas`, `hours until new year`, or `days between 2023-06-02 and 2026-12-15`. Named holidays and events (including `xmas`, `new year`, `easter`, `halloween`, `valentine's day`, `thanksgiving`, `midsummer`, `winter solstice`, `midnight`, `noon`, weekdays and `unix epoch`) are supported. Or use the `@` commands:
+
+| Command | Action |
+| --- | --- |
+| `@seconds <time/date>` | Calculate seconds since, until or between times/dates (alias: `@sec`; e.g. `@seconds until new year`). |
+| `@minutes <time/date>` | Calculate minutes since, until or between times/dates (alias: `@min`; e.g. `@minutes until noon`). |
+| `@hours <time/date>` | Calculate hours since, until or between times/dates (e.g. `@hours until xmas`, `@hours since midnight`). |
+| `@days <date>` | Calculate days since, until or between dates (e.g. `@days until xmas`, `@days since 21st September`). |
+| `@weeks <date>` | Calculate weeks since, until or between dates (e.g. `@weeks since 12th of April`). |
+| `@months <date>` | Calculate calendar months since, until or between dates. |
+| `@years <date>` | Calculate calendar years since, until or between dates. |
+| `@cent <date>`, `@centuries <date>` | Calculate centuries since, until or between dates (e.g. `@cent 1900`). |
+| `@mill <date>`, `@millennia <date>` | Calculate millennia since, until or between dates (e.g. `@mill 1000`). |
+| `@baktun <date>` | Calculate Mayan baktuns (144,000 days each) since, until or between dates. |
 
 ## Network diagnostics
 

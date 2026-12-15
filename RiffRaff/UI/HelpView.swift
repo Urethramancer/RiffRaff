@@ -78,7 +78,8 @@ struct HelpView: View {
 				shortcutRow("!command", "Run a shell command in the transient output drawer")
 				shortcutRow("@command", "Run internal Riff-Raff commands (@help, @quit)")
 				shortcutRow("cb", "Search persistent clipboard history")
-				shortcutRow("=expr / expr=", "Inline calculator (e.g. 24 * 17 or = sqrt(81) + 1; press = to place result in search bar)")
+				shortcutRow("=expr / expr=", "Inline calculator with percentages (e.g. 5% of 105, 2500 - 12%, 20% off 150); press = to fill the result")
+				shortcutRow("days since …", "Date calculations in plain English (e.g. weeks since 12th of April, days since June 2 2023) or via @days / @weeks / @baktun")
 			}
 
 		case .search:
@@ -154,6 +155,16 @@ struct HelpView: View {
 				shortcutRow("@kill-all", "Review live apps started by Riff-Raff, then press Return to force quit")
 				shortcutRow("@quit", "Quit Riff-Raff immediately")
 			}
+			helpCard("Date & Time Calculations") {
+				shortcutRow("@seconds / @minutes", "Seconds or minutes since, until, or between times/dates (e.g. @minutes until noon)")
+				shortcutRow("@hours <time/date>", "Hours since, until, or between times/dates (e.g. @hours until xmas, @hours since midnight)")
+				shortcutRow("@days <date>", "Days since, until, or between dates (e.g. @days until xmas, @days since 21st September)")
+				shortcutRow("@weeks <date>", "Weeks since, until, or between dates (e.g. @weeks since 12th of April)")
+				shortcutRow("@months / @years", "Calendar months or years since, until, or between dates")
+				shortcutRow("@cent / @mill", "Centuries (@centuries) or millennia (@millennia) since, until, or between dates")
+				shortcutRow("@baktun <date>", "Mayan baktuns (144,000 days each) since, until, or between dates")
+				bullet("Supports natural queries without @ (e.g. days until xmas, weeks since 12th of April) and named holidays like xmas, new year, easter, halloween, thanksgiving, midnight, noon, and weekdays.")
+			}
 			helpCard("Network Diagnostics") {
 				shortcutRow("@network [filter]", "List interfaces, state, and IPv4 and IPv6 addresses")
 				shortcutRow("@ip", "Show local addresses. Choose Public IP via ipify to make a separate request.")
@@ -191,6 +202,7 @@ struct HelpView: View {
 			topicHeader("Keywords, Clipboard & Workflows", subtitle: "Automate web searches, shell templates, and multi-step pipelines.")
 			helpCard("Keywords & Clipboard") {
 				bullet("Built-in keywords include g (Google), d (DuckDuckGo), you (YouTube), gh (GitHub) and sh (Shell Command).")
+				bullet("URL keyword shortcuts fetch and cache each site’s favicon automatically, falling back to the browser app icon and retrying periodically if unavailable.")
 				bullet("Set the URL, query portion and browser in Settings → Keywords. Drag engines to reorder them. The first engine is the default, and Show in Sidebar adds it to the numbered search actions.")
 				bullet("Type cb (or your configured clipboard keyword) to filter recent clipboard history; concealed password-manager entries are skipped.")
 			}

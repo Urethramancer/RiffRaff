@@ -19,6 +19,7 @@ nonisolated enum MathEvaluator {
 		// Require at least one operator or function call so plain numbers don't trigger calculator mode
 		let hasOperator = expr.contains(where: { "+-*/%^()".contains($0) })
 			|| expr.localizedCaseInsensitiveContains("sqrt")
+			|| expr.localizedCaseInsensitiveContains("percent")
 		guard hasOperator else { return nil }
 
 		let decimalSeparator = locale.decimalSeparator?.first ?? "."
@@ -45,6 +46,15 @@ nonisolated enum MathEvaluator {
 		formatter.maximumFractionDigits = 8
 		formatter.minimumFractionDigits = 0
 		return formatter.string(from: NSNumber(value: value)) ?? String(value)
+	}
+
+	private struct EvalValue {
+		let raw: Double
+		let isPercent: Bool
+
+		var scalar: Double {
+			isPercent ? raw / 100.0 : raw
+		}
 	}
 
 	private struct Parser {
@@ -75,52 +85,121 @@ nonisolated enum MathEvaluator {
 			return index < chars.count ? chars[index] : nil
 		}
 
+		private func peekWord(at startIndex: Int) -> (word: String, endIndex: Int)? {
+			var pos = startIndex
+			while pos < chars.count, chars[pos].isWhitespace {
+				pos += 1
+			}
+			guard pos < chars.count, chars[pos].isLetter else { return nil }
+			let wordStart = pos
+			while pos < chars.count, chars[pos].isLetter {
+				pos += 1
+			}
+			return (String(chars[wordStart..<pos]).lowercased(), pos)
+		}
+
+		private mutating func consumeWord(_ target: String) -> Bool {
+			skipWhitespace()
+			guard let (word, endIndex) = peekWord(at: index), word == target else { return false }
+			index = endIndex
+			return true
+		}
+
+		/// Returns `true` when `%` at the current index should be parsed as postfix percent rather than binary modulo.
+		private mutating func isPostfixPercentAtCurrentIndex() -> Bool {
+			guard peek() == "%" else { return false }
+			var after = index + 1
+			while after < chars.count, chars[after].isWhitespace {
+				after += 1
+			}
+			if after >= chars.count { return true }
+			let next = chars[after]
+			if "+-*/^)".contains(next) { return true }
+			if let (word, _) = peekWord(at: after), word == "of" || word == "off" {
+				return true
+			}
+			return false
+		}
+
 		mutating func parseExpression() -> Double? {
-			guard var lhs = parseTerm() else { return nil }
+			guard let first = parseTerm() else { return nil }
+			var lhs = first.scalar
 			while let op = peek(), op == "+" || op == "-" {
 				index += 1
 				guard let rhs = parseTerm() else { return nil }
-				lhs = (op == "+") ? (lhs + rhs) : (lhs - rhs)
+				if rhs.isPercent {
+					lhs = (op == "+") ? (lhs * (1.0 + rhs.raw / 100.0)) : (lhs * (1.0 - rhs.raw / 100.0))
+				} else {
+					lhs = (op == "+") ? (lhs + rhs.raw) : (lhs - rhs.raw)
+				}
 			}
 			return lhs
 		}
 
-		private mutating func parseTerm() -> Double? {
+		private mutating func parseTerm() -> EvalValue? {
 			guard var lhs = parsePower() else { return nil }
 			while let op = peek(), op == "*" || op == "/" || op == "%" {
 				index += 1
 				guard let rhs = parsePower() else { return nil }
 				switch op {
-				case "*": lhs *= rhs
+				case "*":
+					lhs = EvalValue(raw: lhs.scalar * rhs.scalar, isPercent: false)
 				case "/":
-					guard rhs != 0 else { return nil }
-					lhs /= rhs
+					guard rhs.scalar != 0 else { return nil }
+					lhs = EvalValue(raw: lhs.scalar / rhs.scalar, isPercent: false)
 				case "%":
-					guard rhs != 0 else { return nil }
-					lhs = lhs.truncatingRemainder(dividingBy: rhs)
+					guard rhs.scalar != 0 else { return nil }
+					lhs = EvalValue(raw: lhs.scalar.truncatingRemainder(dividingBy: rhs.scalar), isPercent: false)
 				default: break
 				}
 			}
 			return lhs
 		}
 
-		private mutating func parsePower() -> Double? {
+		private mutating func parsePower() -> EvalValue? {
 			guard let base = parseUnary() else { return nil }
 			if peek() == "^" {
 				index += 1
 				guard let exponent = parsePower() else { return nil }
-				return pow(base, exponent)
+				return EvalValue(raw: pow(base.scalar, exponent.scalar), isPercent: false)
 			}
 			return base
 		}
 
-		private mutating func parseUnary() -> Double? {
+		private mutating func parseUnary() -> EvalValue? {
 			if let ch = peek(), ch == "+" || ch == "-" {
 				index += 1
 				guard let val = parseUnary() else { return nil }
-				return ch == "-" ? -val : val
+				return EvalValue(raw: ch == "-" ? -val.raw : val.raw, isPercent: val.isPercent)
 			}
-			return parsePrimary()
+			return parsePostfix()
+		}
+
+		private mutating func parsePostfix() -> EvalValue? {
+			guard let base = parsePrimary() else { return nil }
+			let isPercentToken: Bool
+			if isPostfixPercentAtCurrentIndex() {
+				index += 1
+				isPercentToken = true
+			} else if consumeWord("percent") {
+				isPercentToken = true
+			} else {
+				isPercentToken = false
+			}
+
+			guard isPercentToken else {
+				return EvalValue(raw: base, isPercent: false)
+			}
+
+			if consumeWord("of") {
+				guard let target = parsePower() else { return nil }
+				return EvalValue(raw: (base / 100.0) * target.scalar, isPercent: false)
+			}
+			if consumeWord("off") {
+				guard let target = parsePower() else { return nil }
+				return EvalValue(raw: target.scalar * (1.0 - base / 100.0), isPercent: false)
+			}
+			return EvalValue(raw: base, isPercent: true)
 		}
 
 		private mutating func parsePrimary() -> Double? {

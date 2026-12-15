@@ -593,4 +593,164 @@ final class RiffRaffTests: XCTestCase {
 			ShellCommandService.tabComplete(currentInput: "!uni arg", pathDirectories: [tempBin.path], fileManager: fm)
 		)
 	}
+
+	func testMathEvaluatorPercentages() {
+		let enUS = Locale(identifier: "en_US")
+		let nbNO = Locale(identifier: "nb_NO")
+
+		XCTAssertEqual(MathEvaluator.evaluate("5% of 105", locale: enUS), "5.25")
+		XCTAssertEqual(MathEvaluator.evaluate("5 percent of 105", locale: enUS), "5.25")
+		XCTAssertEqual(MathEvaluator.evaluate("2500-12%", locale: enUS), "2200")
+		XCTAssertEqual(MathEvaluator.evaluate("2500 + 12%", locale: enUS), "2800")
+		XCTAssertEqual(MathEvaluator.evaluate("20% off 150", locale: enUS), "120")
+		XCTAssertEqual(MathEvaluator.evaluate("200 * 15%", locale: enUS), "30")
+		XCTAssertEqual(MathEvaluator.evaluate("50 / 25%", locale: enUS), "200")
+		XCTAssertEqual(MathEvaluator.evaluate("100 + 5% of 200", locale: enUS), "110")
+		XCTAssertEqual(MathEvaluator.evaluate("= 5% of 105", locale: enUS), "5.25")
+		// Binary modulo must remain intact.
+		XCTAssertEqual(MathEvaluator.evaluate("10 % 3", locale: enUS), "1")
+		// Locale decimal separator with percentage.
+		XCTAssertEqual(MathEvaluator.evaluate("5,5% of 100", locale: nbNO), "5,5")
+	}
+
+	func testDateCalculatorNaturalAndCommands() throws {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+		let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+		let enUS = Locale(identifier: "en_US")
+
+		let sept = try XCTUnwrap(DateCalculator.evaluateNaturalQuery("days since 21st September", now: now, calendar: calendar, locale: enUS))
+		XCTAssertEqual(sept.numericText, "85")
+		XCTAssertEqual(sept.title, "85 days")
+
+		let april = try XCTUnwrap(DateCalculator.evaluateNaturalQuery("weeks since 12th of April", now: now, calendar: calendar, locale: enUS))
+		XCTAssertEqual(april.numericText, "35.29")
+		XCTAssertEqual(april.title, "35.29 weeks")
+
+		let june2023 = try XCTUnwrap(DateCalculator.evaluateNaturalQuery("days since June 2 2023", now: now, calendar: calendar, locale: enUS))
+		XCTAssertEqual(june2023.numericText, "1292")
+		XCTAssertEqual(june2023.title, "1292 days")
+
+		// Past date later in the calendar year rolls back to the previous year for "since".
+		let xmasPast = try XCTUnwrap(DateCalculator.evaluateNaturalQuery("days since 25th December", now: now, calendar: calendar, locale: enUS))
+		XCTAssertEqual(xmasPast.numericText, "355")
+
+		// Future date earlier in the calendar year rolls forward to next year for "until".
+		let aprilFuture = try XCTUnwrap(DateCalculator.evaluateNaturalQuery("days until 12th of April", now: now, calendar: calendar, locale: enUS))
+		XCTAssertEqual(aprilFuture.numericText, "118")
+
+		let between = try XCTUnwrap(DateCalculator.evaluateNaturalQuery("days between 2023-06-02 and 2026-12-15", now: now, calendar: calendar, locale: enUS))
+		XCTAssertEqual(between.numericText, "1292")
+
+		// @ commands for all units including cent/centuries, mill/millennia, and baktun.
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "2026-12-01", now: now, calendar: calendar, locale: enUS)?.numericText, "14")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .weeks, argument: "since 2026-12-01", now: now, calendar: calendar, locale: enUS)?.numericText, "2")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .months, argument: "since 2025-12-15", now: now, calendar: calendar, locale: enUS)?.numericText, "12")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .years, argument: "since 2020-12-15", now: now, calendar: calendar, locale: enUS)?.numericText, "6")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .centuries, argument: "1926-12-15", now: now, calendar: calendar, locale: enUS)?.title, "1 century")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .millennia, argument: "1026-12-15", now: now, calendar: calendar, locale: enUS)?.title, "1 millennium")
+
+		let oneBaktunAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -144_000, to: now))
+		let comps = calendar.dateComponents([.year, .month, .day], from: oneBaktunAgo)
+		let baktunDate = String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .baktun, argument: baktunDate, now: now, calendar: calendar, locale: enUS)?.title, "1 baktun")
+
+		// Invalid calendar dates are rejected.
+		XCTAssertNil(DateCalculator.evaluateNaturalQuery("days since February 30", now: now, calendar: calendar, locale: enUS))
+
+		// Command aliases resolve properly.
+		XCTAssertNotNil(DateCalculationQuery.items(command: "cent", argument: "1926-12-15", now: now, calendar: calendar, locale: enUS))
+		XCTAssertNotNil(DateCalculationQuery.items(command: "centuries", argument: "1926-12-15", now: now, calendar: calendar, locale: enUS))
+		XCTAssertNotNil(DateCalculationQuery.items(command: "mill", argument: "1026-12-15", now: now, calendar: calendar, locale: enUS))
+		XCTAssertNotNil(DateCalculationQuery.items(command: "millennia", argument: "1026-12-15", now: now, calendar: calendar, locale: enUS))
+		XCTAssertNotNil(DateCalculationQuery.items(command: "baktun", argument: baktunDate, now: now, calendar: calendar, locale: enUS))
+
+		// Named holidays, moveable feasts, epochs, weekdays, leap day, and sub-day units (@hours/@minutes/@seconds).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until xmas", now: now, calendar: calendar, locale: enUS)?.numericText, "10")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until christmas", now: now, calendar: calendar, locale: enUS)?.numericText, "10")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until new year", now: now, calendar: calendar, locale: enUS)?.numericText, "17")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until easter", now: now, calendar: calendar, locale: enUS)?.numericText, "103") // Easter 2027 is March 28
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since halloween", now: now, calendar: calendar, locale: enUS)?.numericText, "45")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since unix epoch", now: now, calendar: calendar, locale: enUS)?.numericText, "20802")
+		// 2026-12-15 is a Tuesday; Friday is 3 days ahead.
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until friday", now: now, calendar: calendar, locale: enUS)?.numericText, "3")
+		// Leap day in a non-leap year (2026) resolves to next leap year (2028-02-29) for "until".
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until 29th February", now: now, calendar: calendar, locale: enUS)?.numericText, "441")
+
+		// Sub-day units with exact clock time (now = 2026-12-15 12:00:00 UTC).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .hours, argument: "since midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "12")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .hours, argument: "until midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "12")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .hours, argument: "until xmas", now: now, calendar: calendar, locale: enUS)?.numericText, "228")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .minutes, argument: "since midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "720")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .seconds, argument: "since midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "43200")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("hours until xmas", now: now, calendar: calendar, locale: enUS)?.numericText, "228")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("minutes since midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "720")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("seconds until midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "43200")
+	}
+
+	func testQueryRouterDateCalculations() throws {
+		let store = ConfigStore()
+		let usage = UsageTracker()
+		let router = QueryRouter(
+			configStore: store,
+			usageTracker: usage,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false),
+			pathBrowser: PathBrowserService(usageTracker: usage),
+			alternativeApps: AlternativeAppsService(),
+			locale: Locale(identifier: "en_US")
+		)
+
+		router.query = "days since June 2 2023"
+		XCTAssertEqual(router.results.first?.id, "util:date:natural:days since June 2 2023")
+		XCTAssertNotNil(router.evaluateCalculation())
+
+		router.query = "@baktun 2012-12-21"
+		XCTAssertEqual(router.results.first?.id, "util:date:baktun:2012-12-21")
+	}
+
+	func testSiteFaviconServiceURLAndHTMLParsingAndCache() throws {
+		let rule = KeywordRule(
+			keyword: "d",
+			title: "DuckDuckGo",
+			actionKind: .urlTemplate,
+			template: "https://duckduckgo.com/?q={query}"
+		)
+		XCTAssertEqual(SiteFaviconService.originURL(for: rule)?.absoluteString, "https://duckduckgo.com")
+
+		let html = """
+		<html><head>
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+		<link rel="shortcut icon" href="/static/favicon-32.png">
+		<link rel="stylesheet" href="/style.css">
+		</head></html>
+		"""
+		let hrefs = SiteFaviconService.extractIconHrefs(from: html)
+		XCTAssertEqual(hrefs, ["/static/favicon-32.png", "/apple-touch-icon.png"])
+
+		// Disk cache hit with network disabled.
+		let fm = FileManager.default
+		let tempDir = fm.temporaryDirectory.appendingPathComponent("RiffRaffFavicons-\(UUID().uuidString)", isDirectory: true)
+		try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: tempDir) }
+
+		let rep = try XCTUnwrap(NSBitmapImageRep(
+			bitmapDataPlanes: nil,
+			pixelsWide: 16,
+			pixelsHigh: 16,
+			bitsPerSample: 8,
+			samplesPerPixel: 4,
+			hasAlpha: true,
+			isPlanar: false,
+			colorSpaceName: .deviceRGB,
+			bytesPerRow: 0,
+			bitsPerPixel: 0
+		))
+		let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+		try png.write(to: tempDir.appendingPathComponent("duckduckgo.com.png"))
+
+		let service = SiteFaviconService(cacheDirectory: tempDir, allowNetwork: false)
+		let icon = service.cachedIcon(for: rule)
+		XCTAssertNotNil(icon)
+		XCTAssertEqual(icon?.size, NSSize(width: 32, height: 32))
+	}
 }
