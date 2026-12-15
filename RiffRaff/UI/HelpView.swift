@@ -156,14 +156,14 @@ struct HelpView: View {
 				shortcutRow("@quit", "Quit Riff-Raff immediately")
 			}
 			helpCard("Date & Time Calculations") {
-				shortcutRow("@seconds / @minutes", "Seconds or minutes since, until, or between times/dates (e.g. @minutes until noon)")
-				shortcutRow("@hours <time/date>", "Hours since, until, or between times/dates (e.g. @hours until xmas, @hours since midnight)")
+				shortcutRow("@seconds / @minutes", "Seconds or minutes since, until, or between times/dates (e.g. @minutes since 13:30 in Berlin)")
+				shortcutRow("@hours <time/date>", "Hours since, until, or between times/dates (e.g. @hours since 12:00 UTC, @hours until xmas)")
 				shortcutRow("@days <date>", "Days since, until, or between dates (e.g. @days until xmas, @days since 21st September)")
 				shortcutRow("@weeks <date>", "Weeks since, until, or between dates (e.g. @weeks since 12th of April)")
 				shortcutRow("@months / @years", "Calendar months or years since, until, or between dates")
 				shortcutRow("@cent / @mill", "Centuries (@centuries) or millennia (@millennia) since, until, or between dates")
-				shortcutRow("@baktun <date>", "Mayan baktuns (144,000 days each) since, until, or between dates")
-				bullet("Supports natural queries without @ (e.g. days until xmas, weeks since 12th of April) and named holidays like xmas, new year, easter, halloween, thanksgiving, midnight, noon, and weekdays.")
+				shortcutRow("@kin … @pictun", "Mayan Long Count: @kin (1d), @uinal/@winal (20d), @tun (360d), @katun (7,200d), @baktun (144,000d), @pictun (2,880,000d)")
+				bullet("Supports natural queries without @ (e.g. days until xmas, hours since 12:00 UTC), named holidays, and timezone/city suffixes (UTC, CET, Berlin, in New York, Tokyo).")
 			}
 			helpCard("Network Diagnostics") {
 				shortcutRow("@network [filter]", "List interfaces, state, and IPv4 and IPv6 addresses")

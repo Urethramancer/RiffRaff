@@ -18,7 +18,7 @@ Summon Riff-Raff with **⌥ Space**, then type an app or filename. Use the arrow
 | `brave latest` | Press **Return** to search the web when there is no strong local match. **⌘↩** searches with the default engine. |
 | `d brave latest` | Press **Return** to search DuckDuckGo with the `d` keyword. |
 | `5% of 105` or `2500 - 12%` | Evaluate maths and human-language percentage expressions inline; press **=** to place the result in the search bar. |
-| `days until xmas` or `@baktun 2012-12-21` | Calculate dates and times in plain English or with `@seconds`, `@minutes`, `@hours`, `@days`, `@weeks`, `@months`, `@years`, `@cent`, `@mill` and `@baktun`. |
+| `days until xmas` or `@minutes since 13:30 in Berlin` | Calculate dates and timezone-relative times in plain English or with `@seconds`–`@mill` and Mayan Long Count (`@kin`–`@pictun`). |
 
 Drag search engines into order under **Settings → Keywords**. The top engine handles general web searches. Engines with **Show in Sidebar** enabled get **⌘1–⌘9** in that order.
 
@@ -30,7 +30,7 @@ To use **F4** as the global hotkey, open **Settings → General → Global Hotke
 
 - **Find and open** apps, aliases, files, folders and installed Steam games. Steam games share a result with their indexed app bundle, and frequently used targets move up the results.
 - **Show site icons for web shortcuts**: URL keyword shortcuts automatically fetch and cache each site's favicon. If a site icon cannot be fetched, Riff-Raff falls back to the configured (or default) browser icon and checks again at regular intervals.
-- **Calculate in plain language**: Evaluate arithmetic, locale-aware decimals and human-language percentages (`5% of 105`, `2500 - 12%`, `20% off 150`), plus date and time intervals (`days since 21st September`, `weeks since 12th of April`, `days until xmas`, `hours until new year`) or explicit `@seconds`, `@minutes`, `@hours`, `@days`, `@weeks`, `@months`, `@years`, `@cent`, `@mill` and `@baktun` commands. Press **=** to put the answer straight into the search bar.
+- **Calculate in plain language**: Evaluate arithmetic, locale-aware decimals and human-language percentages (`5% of 105`, `2500 - 12%`, `20% off 150`), plus date and timezone-relative time intervals (`days since 21st September`, `days until xmas`, `hours since 12:00 UTC`, `minutes since 13:30 in Berlin`) or explicit `@seconds`, `@minutes`, `@hours`, `@days`, `@weeks`, `@months`, `@years`, `@cent`, `@mill`, and Mayan Long Count (`@kin`, `@uinal`, `@tun`, `@katun`, `@baktun`, `@pictun`) commands. Press **=** to put the answer straight into the search bar.
 - **Act on a selection** with Quick Look, Reveal in Finder, Copy Path, Open in Terminal or an alternate app. Use the sidebar to hide or quit running apps and stop tracked shell jobs.
 - **Set up reusable workflows** for folders, files or keywords. Chain shell, app, URL and clipboard steps, then preview the steps before running them.
 - **Use built-in tools** for processes, history, network diagnostics, macOS controls, text and file conversions, Git worktrees, SSH and local manual pages.

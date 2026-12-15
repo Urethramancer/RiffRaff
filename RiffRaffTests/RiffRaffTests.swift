@@ -686,6 +686,37 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("hours until xmas", now: now, calendar: calendar, locale: enUS)?.numericText, "228")
 		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("minutes since midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "720")
 		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("seconds until midnight", now: now, calendar: calendar, locale: enUS)?.numericText, "43200")
+
+		// Remaining Mayan Long Count units (kin, uinal/winal, tun, katun, pictun).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .kin, argument: "2026-12-01", now: now, calendar: calendar, locale: enUS)?.title, "14 kins")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .uinal, argument: "2026-11-25", now: now, calendar: calendar, locale: enUS)?.title, "1 uinal")
+		XCTAssertNotNil(DateCalculationQuery.items(command: "winal", argument: "2026-11-25", now: now, calendar: calendar, locale: enUS))
+		let oneTunAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -360, to: now))
+		let tunComps = calendar.dateComponents([.year, .month, .day], from: oneTunAgo)
+		let tunDate = String(format: "%04d-%02d-%02d", tunComps.year ?? 0, tunComps.month ?? 0, tunComps.day ?? 0)
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .tun, argument: tunDate, now: now, calendar: calendar, locale: enUS)?.title, "1 tun")
+		let oneKatunAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -7_200, to: now))
+		let katunComps = calendar.dateComponents([.year, .month, .day], from: oneKatunAgo)
+		let katunDate = String(format: "%04d-%02d-%02d", katunComps.year ?? 0, katunComps.month ?? 0, katunComps.day ?? 0)
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .katun, argument: katunDate, now: now, calendar: calendar, locale: enUS)?.title, "1 katun")
+		XCTAssertNotNil(DateCalculationQuery.items(command: "pictun", argument: "2012-12-21", now: now, calendar: calendar, locale: enUS))
+
+		// Timezone-relative calculations (now = 2026-12-15 15:00:00 UTC).
+		let afternoonUTC = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 15, minute: 0)))
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .hours, argument: "since 12:00 UTC", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "3")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("hours since 12:00 UTC", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "3")
+		// Berlin is CET (UTC+1) in December, so 13:30 Berlin = 12:30 UTC (150 minutes before 15:00 UTC).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .minutes, argument: "since 13:30 Berlin", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "150")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .minutes, argument: "since 13:30 in Berlin", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "150")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("minutes since 13:30 in Berlin", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "150")
+		// New York is EST (UTC-5) in December, so 17:00 NY = 22:00 UTC (7 hours after 15:00 UTC).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .hours, argument: "until 17:00 in New York", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "7")
+		// 5pm UTC is 2 hours in the future at 15:00 UTC, so "since 5pm UTC" rolls back to yesterday (22 hours ago).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .hours, argument: "since 5pm UTC", now: afternoonUTC, calendar: calendar, locale: enUS)?.numericText, "22")
+		// Direct TimeZoneResolver checks.
+		XCTAssertEqual(TimeZoneResolver.resolve("UTC+2")?.secondsFromGMT(), 7_200)
+		XCTAssertEqual(TimeZoneResolver.resolve("GMT-05:30")?.secondsFromGMT(), -19_800)
+		XCTAssertEqual(TimeZoneResolver.resolve("in Tokyo time")?.identifier, "Asia/Tokyo")
 	}
 
 	func testQueryRouterDateCalculations() throws {

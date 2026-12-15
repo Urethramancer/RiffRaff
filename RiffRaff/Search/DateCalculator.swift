@@ -13,7 +13,12 @@ nonisolated enum DateCalculator {
 		case years
 		case centuries
 		case millennia
+		case kin
+		case uinal
+		case tun
+		case katun
 		case baktun
+		case pictun
 
 		var isSubDay: Bool {
 			switch self {
@@ -33,7 +38,12 @@ nonisolated enum DateCalculator {
 			case .years: return "year"
 			case .centuries: return "century"
 			case .millennia: return "millennium"
+			case .kin: return "kin"
+			case .uinal: return "uinal"
+			case .tun: return "tun"
+			case .katun: return "katun"
 			case .baktun: return "baktun"
+			case .pictun: return "pictun"
 			}
 		}
 
@@ -48,7 +58,12 @@ nonisolated enum DateCalculator {
 			case .years: return "years"
 			case .centuries: return "centuries"
 			case .millennia: return "millennia"
+			case .kin: return "kins"
+			case .uinal: return "uinals"
+			case .tun: return "tuns"
+			case .katun: return "katuns"
 			case .baktun: return "baktuns"
+			case .pictun: return "pictuns"
 			}
 		}
 
@@ -63,7 +78,12 @@ nonisolated enum DateCalculator {
 			case "year", "years", "yr", "yrs": return .years
 			case "cent", "century", "centuries": return .centuries
 			case "mill", "millennium", "millennia", "millenniums": return .millennia
+			case "kin", "kins", "kʼin": return .kin
+			case "uinal", "uinals", "winal", "winals": return .uinal
+			case "tun", "tuns": return .tun
+			case "katun", "katuns", "kʼatun": return .katun
 			case "baktun", "baktuns", "bʼakʼtun": return .baktun
+			case "pictun", "pictuns", "piktun", "piktuns": return .pictun
 			default: return nil
 			}
 		}
@@ -218,8 +238,44 @@ nonisolated enum DateCalculator {
 		direction: Direction,
 		calendar: Calendar = .current
 	) -> Date? {
+		parseDate(raw, referenceDate: referenceDate, direction: direction, calendar: calendar, allowTimeZoneSuffix: true)
+	}
+
+	private static func parseDate(
+		_ raw: String,
+		referenceDate: Date,
+		direction: Direction,
+		calendar: Calendar,
+		allowTimeZoneSuffix: Bool
+	) -> Date? {
 		let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !cleaned.isEmpty else { return nil }
+
+		// Timezone-qualified expressions: "12:00 UTC", "13:30 in Berlin", "noon New York", "xmas in Tokyo"
+		if allowTimeZoneSuffix, let (datePart, tz) = TimeZoneResolver.splitTrailingTimeZone(cleaned) {
+			var tzCalendar = calendar
+			tzCalendar.timeZone = tz
+			if let resolved = parseDate(
+				datePart,
+				referenceDate: referenceDate,
+				direction: direction,
+				calendar: tzCalendar,
+				allowTimeZoneSuffix: false
+			) {
+				return resolved
+			}
+		}
+
+		// Standalone clock time in the active calendar's timezone (e.g. "12:00", "13:30", "5:30 pm")
+		if let clock = TimeZoneResolver.parseClockTime(cleaned) {
+			return resolveClockTime(clock, referenceDate: referenceDate, direction: direction, calendar: calendar)
+		}
+
+		// Date + clock time (e.g. "2026-12-25 12:00", "yesterday 18:30", "xmas 09:00")
+		if let combined = parseDateWithClockTime(cleaned, referenceDate: referenceDate, direction: direction, calendar: calendar) {
+			return combined
+		}
+
 		let lower = cleaned.lowercased()
 
 		let today = calendar.startOfDay(for: referenceDate)
@@ -569,6 +625,63 @@ nonisolated enum DateCalculator {
 		return makeValidDate(year: year, month: 11, day: day, calendar: calendar)
 	}
 
+	private static func resolveClockTime(
+		_ clock: (hour: Int, minute: Int, second: Int),
+		referenceDate: Date,
+		direction: Direction,
+		calendar: Calendar
+	) -> Date? {
+		var comps = calendar.dateComponents([.year, .month, .day], from: referenceDate)
+		comps.hour = clock.hour
+		comps.minute = clock.minute
+		comps.second = clock.second
+		guard let todayTime = calendar.date(from: comps) else { return nil }
+		switch direction {
+		case .since:
+			return todayTime > referenceDate ? calendar.date(byAdding: .day, value: -1, to: todayTime) : todayTime
+		case .until:
+			return todayTime < referenceDate ? calendar.date(byAdding: .day, value: 1, to: todayTime) : todayTime
+		case .auto:
+			return todayTime
+		}
+	}
+
+	private static func parseDateWithClockTime(
+		_ input: String,
+		referenceDate: Date,
+		direction: Direction,
+		calendar: Calendar
+	) -> Date? {
+		let tokens = input.split(whereSeparator: \.isWhitespace).map(String.init)
+		guard tokens.count >= 2 else { return nil }
+
+		// Trailing clock time can be 1 token ("13:30", "5pm") or 2 tokens ("5:30 pm")
+		let maxClockTokens = min(2, tokens.count - 1)
+		for clockLen in stride(from: maxClockTokens, through: 1, by: -1) {
+			let clockStr = tokens[(tokens.count - clockLen)...].joined(separator: " ")
+			guard let clock = TimeZoneResolver.parseClockTime(clockStr) else { continue }
+			var dateTokens = Array(tokens[..<(tokens.count - clockLen)])
+			if let last = dateTokens.last, last.lowercased() == "at" {
+				dateTokens.removeLast()
+			}
+			guard !dateTokens.isEmpty else { continue }
+			let dateStr = dateTokens.joined(separator: " ")
+			guard let baseDate = parseDate(
+				dateStr,
+				referenceDate: referenceDate,
+				direction: direction,
+				calendar: calendar,
+				allowTimeZoneSuffix: false
+			) else { continue }
+			var comps = calendar.dateComponents([.year, .month, .day], from: baseDate)
+			comps.hour = clock.hour
+			comps.minute = clock.minute
+			comps.second = clock.second
+			return calendar.date(from: comps)
+		}
+		return nil
+	}
+
 	private static func parseISODate(_ value: String, calendar: Calendar) -> Date? {
 		let sep: Character = value.contains("-") ? "-" : (value.contains("/") ? "/" : "\0")
 		guard sep != "\0" else { return nil }
@@ -726,9 +839,24 @@ nonisolated enum DateCalculator {
 			let y = Double(comps.year ?? 0) + Double(comps.day ?? 0) / 365.2425
 			numericValue = sign * (y / 1000.0)
 			maxFractionDigits = 4
+		case .kin:
+			numericValue = Double(signedDays)
+			maxFractionDigits = 0
+		case .uinal:
+			numericValue = Double(signedDays) / 20.0
+			maxFractionDigits = 2
+		case .tun:
+			numericValue = Double(signedDays) / 360.0
+			maxFractionDigits = 3
+		case .katun:
+			numericValue = Double(signedDays) / 7_200.0
+			maxFractionDigits = 4
 		case .baktun:
 			numericValue = Double(signedDays) / 144_000.0
 			maxFractionDigits = 5
+		case .pictun:
+			numericValue = Double(signedDays) / 2_880_000.0
+			maxFractionDigits = 6
 		}
 
 		let formattedNumber = formatValue(numericValue, maxFractionDigits: maxFractionDigits, locale: locale)
@@ -750,8 +878,18 @@ nonisolated enum DateCalculator {
 			breakdown = remDays == 0
 				? "\(rangeLabel)  •  \(absDays) days"
 				: "\(rangeLabel)  •  \(wholeWeeks)w \(remDays)d (\(absDays) days)"
+		case .kin:
+			breakdown = "\(rangeLabel)  •  1 kin = 1 day"
+		case .uinal:
+			breakdown = "\(rangeLabel)  •  \(absDays) days (1 uinal = 20 days)"
+		case .tun:
+			breakdown = "\(rangeLabel)  •  \(absDays) days (1 tun = 360 days)"
+		case .katun:
+			breakdown = "\(rangeLabel)  •  \(absDays) days (1 katun = 7,200 days)"
 		case .baktun:
 			breakdown = "\(rangeLabel)  •  \(absDays) days (1 baktun = 144,000 days)"
+		case .pictun:
+			breakdown = "\(rangeLabel)  •  \(absDays) days (1 pictun = 2,880,000 days)"
 		default:
 			breakdown = "\(rangeLabel)  •  \(absDays) days"
 		}
@@ -779,19 +917,24 @@ nonisolated enum DateCalculator {
 	}
 }
 
-/// Builds `@seconds`, `@minutes`, `@hours`, `@days`, `@weeks`, `@months`, `@years`, `@cent`, `@mill`, and `@baktun` launcher rows.
+/// Builds `@seconds`, `@minutes`, `@hours`, `@days`, `@weeks`, `@months`, `@years`, `@cent`, `@mill`, and Mayan Long Count launcher rows.
 enum DateCalculationQuery {
 	static let commands: [(name: String, title: String, hint: String, symbol: String)] = [
 		("seconds", "Seconds Since or Until Time/Date", "Alias: @sec  •  e.g. @seconds until new year", "clock"),
-		("minutes", "Minutes Since or Until Time/Date", "Alias: @min  •  e.g. @minutes until noon", "clock"),
-		("hours", "Hours Since or Until Time/Date", "e.g. @hours until xmas, @hours since midnight", "clock"),
+		("minutes", "Minutes Since or Until Time/Date", "Alias: @min  •  e.g. @minutes since 13:30 in Berlin", "clock"),
+		("hours", "Hours Since or Until Time/Date", "e.g. @hours since 12:00 UTC, @hours until xmas", "clock"),
 		("days", "Days Since or Until Date", "e.g. @days until xmas, @days since June 2 2023", "calendar"),
 		("weeks", "Weeks Since or Until Date", "e.g. @weeks since 12th of April", "calendar"),
 		("months", "Months Since or Until Date", "e.g. @months since 2023-06-02", "calendar"),
 		("years", "Years Since or Until Date", "e.g. @years since 1995-01-01", "calendar"),
 		("cent", "Centuries Since or Until Date", "Alias: @centuries  •  e.g. @cent 1776", "calendar"),
 		("mill", "Millennia Since or Until Date", "Alias: @millennia  •  e.g. @mill 1066", "calendar"),
-		("baktun", "Baktuns Since or Until Date", "Mayan Long Count (144,000 days)  •  e.g. @baktun 2012-12-21", "calendar")
+		("kin", "Kins Since or Until Date", "Mayan Long Count (1 day)  •  e.g. @kin 2012-12-21", "calendar"),
+		("uinal", "Uinals Since or Until Date", "Alias: @winal  •  Mayan Long Count (20 days)  •  e.g. @uinal 2012-12-21", "calendar"),
+		("tun", "Tuns Since or Until Date", "Mayan Long Count (360 days)  •  e.g. @tun 2012-12-21", "calendar"),
+		("katun", "Katuns Since or Until Date", "Mayan Long Count (7,200 days)  •  e.g. @katun 2012-12-21", "calendar"),
+		("baktun", "Baktuns Since or Until Date", "Mayan Long Count (144,000 days)  •  e.g. @baktun 2012-12-21", "calendar"),
+		("pictun", "Pictuns Since or Until Date", "Mayan Long Count (2,880,000 days)  •  e.g. @pictun 2012-12-21", "calendar")
 	]
 
 	static func items(
@@ -868,7 +1011,7 @@ enum DateCalculationQuery {
 		guard let result = DateCalculator.evaluateNaturalQuery(query, now: now, calendar: calendar, locale: locale) else {
 			return nil
 		}
-		let icon = NSImage(systemSymbolName: "calendar", accessibilityDescription: nil) ?? NSImage()
+		let icon = NSImage(systemSymbolName: result.unit.isSubDay ? "clock" : "calendar", accessibilityDescription: nil) ?? NSImage()
 		icon.size = NSSize(width: 32, height: 32)
 		return LauncherItem(
 			id: "util:date:natural:\(query)",

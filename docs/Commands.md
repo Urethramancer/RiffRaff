@@ -64,20 +64,20 @@ Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` reque
 
 ## Date and time calculations
 
-Type plain-language date or time queries directly in the search bar, such as `days since 21st September`, `weeks since 12th of April`, `days since June 2 2023`, `days until xmas`, `hours until new year`, or `days between 2023-06-02 and 2026-12-15`. Named holidays and events (including `xmas`, `new year`, `easter`, `halloween`, `valentine's day`, `thanksgiving`, `midsummer`, `winter solstice`, `midnight`, `noon`, weekdays and `unix epoch`) are supported. Or use the `@` commands:
+Type plain-language date or time queries directly in the search bar, such as `days since 21st September`, `weeks since 12th of April`, `days until xmas`, `hours since 12:00 UTC`, `minutes since 13:30 in Berlin`, or `days between 2023-06-02 and 2026-12-15`. Named holidays and events (including `xmas`, `new year`, `easter`, `halloween`, `valentine's day`, `thanksgiving`, `midsummer`, `winter solstice`, `midnight`, `noon`, weekdays and `unix epoch`) and timezone/city suffixes (`UTC`, `CET`, `UTC+2`, `Berlin`, `in New York`, `Tokyo`) are supported. Or use the `@` commands:
 
 | Command | Action |
 | --- | --- |
 | `@seconds <time/date>` | Calculate seconds since, until or between times/dates (alias: `@sec`; e.g. `@seconds until new year`). |
-| `@minutes <time/date>` | Calculate minutes since, until or between times/dates (alias: `@min`; e.g. `@minutes until noon`). |
-| `@hours <time/date>` | Calculate hours since, until or between times/dates (e.g. `@hours until xmas`, `@hours since midnight`). |
+| `@minutes <time/date>` | Calculate minutes since, until or between times/dates (alias: `@min`; e.g. `@minutes since 13:30 in Berlin`). |
+| `@hours <time/date>` | Calculate hours since, until or between times/dates (e.g. `@hours since 12:00 UTC`, `@hours until xmas`). |
 | `@days <date>` | Calculate days since, until or between dates (e.g. `@days until xmas`, `@days since 21st September`). |
 | `@weeks <date>` | Calculate weeks since, until or between dates (e.g. `@weeks since 12th of April`). |
 | `@months <date>` | Calculate calendar months since, until or between dates. |
 | `@years <date>` | Calculate calendar years since, until or between dates. |
 | `@cent <date>`, `@centuries <date>` | Calculate centuries since, until or between dates (e.g. `@cent 1900`). |
 | `@mill <date>`, `@millennia <date>` | Calculate millennia since, until or between dates (e.g. `@mill 1000`). |
-| `@baktun <date>` | Calculate Mayan baktuns (144,000 days each) since, until or between dates. |
+| `@kin`, `@uinal` (`@winal`), `@tun`, `@katun`, `@baktun`, `@pictun` | Calculate Mayan Long Count units (1, 20, 360, 7,200, 144,000 and 2,880,000 days) since, until or between dates. |
 
 ## Network diagnostics
 
