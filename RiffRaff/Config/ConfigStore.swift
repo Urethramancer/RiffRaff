@@ -17,13 +17,16 @@ final class ConfigStore {
 	var config: RiffRaffConfig
 	private(set) var installedBrowsers: [BrowserInfo] = []
 	let configFileURL: URL
+	let isFirstRun: Bool
 
 	var onHotKeyChanged: ((HotKeyShortcut) -> Bool)?
 
 	init(configFileURL: URL? = nil) {
 		self.configFileURL = configFileURL ?? Self.defaultConfigURL()
 		self.config = .defaultConfig
-		if FileManager.default.fileExists(atPath: self.configFileURL.path) {
+		let existed = FileManager.default.fileExists(atPath: self.configFileURL.path)
+		self.isFirstRun = !existed
+		if existed {
 			do {
 				config = try read()
 			} catch {

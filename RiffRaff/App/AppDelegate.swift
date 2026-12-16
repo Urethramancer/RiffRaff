@@ -101,6 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	private let settingsSelection = SettingsSelection()
 	private var settingsWindowController: NSWindowController?
 	private var helpWindowController: NSWindowController?
+	private var onboardingWindowController: NSWindowController?
+	private var onboardingCloseObserver: NSObjectProtocol?
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.setActivationPolicy(.accessory)
@@ -123,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		hotKeyManager.onTrigger = { [weak self] in
 			self?.panelController.toggle()
 		}
-		hotKeyManager.register(configStore.config.hotKey)
+		let hotKeyRegistered = hotKeyManager.register(configStore.config.hotKey)
 
 		configStore.onHotKeyChanged = { [weak self] shortcut in
 			self?.hotKeyManager.register(shortcut) ?? false
@@ -167,6 +169,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		setupStatusItem()
 		queryRouter.refreshShellIndex()
+
+		if configStore.isFirstRun && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+			showOnboarding(hotKeyRegistered: hotKeyRegistered)
+		}
+	}
+
+	private func showOnboarding(hotKeyRegistered: Bool) {
+		NSApp.activate(ignoringOtherApps: true)
+
+		let view = OnboardingView(
+			configStore: configStore,
+			initialHotKeyRegistered: hotKeyRegistered
+		) { [weak self] in
+			self?.onboardingWindowController?.close()
+		}
+		let hosting = NSHostingController(rootView: view)
+		let window = NSWindow(contentViewController: hosting)
+		window.title = "Welcome to Riff-Raff"
+		window.styleMask = [.titled, .closable]
+		window.isReleasedWhenClosed = false
+		window.center()
+
+		onboardingCloseObserver = NotificationCenter.default.addObserver(
+			forName: NSWindow.willCloseNotification,
+			object: window,
+			queue: .main
+		) { [weak self] _ in
+			Task { @MainActor [weak self] in
+				if let observer = self?.onboardingCloseObserver {
+					NotificationCenter.default.removeObserver(observer)
+					self?.onboardingCloseObserver = nil
+				}
+				self?.onboardingWindowController = nil
+			}
+		}
+
+		let controller = NSWindowController(window: window)
+		onboardingWindowController = controller
+		controller.showWindow(nil)
+		window.makeKeyAndOrderFront(nil)
 	}
 
 	@objc private func toggleLauncherFromMenu(_ sender: Any?) {

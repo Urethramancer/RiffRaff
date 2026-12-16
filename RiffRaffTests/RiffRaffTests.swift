@@ -784,4 +784,20 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertNotNil(icon)
 		XCTAssertEqual(icon?.size, NSSize(width: 32, height: 32))
 	}
+
+	func testConfigStoreFirstRunDetection() throws {
+		let fm = FileManager.default
+		let tempDir = fm.temporaryDirectory.appendingPathComponent("RiffRaffFirstRun-\(UUID().uuidString)", isDirectory: true)
+		defer { try? fm.removeItem(at: tempDir) }
+
+		let configURL = tempDir.appendingPathComponent("config.json")
+		let first = ConfigStore(configFileURL: configURL)
+		XCTAssertTrue(first.isFirstRun)
+		XCTAssertEqual(first.config.hotKey, .defaultHotKey)
+		XCTAssertTrue(fm.fileExists(atPath: configURL.path))
+
+		let second = ConfigStore(configFileURL: configURL)
+		XCTAssertFalse(second.isFirstRun)
+		XCTAssertEqual(second.config.hotKey, .defaultHotKey)
+	}
 }
