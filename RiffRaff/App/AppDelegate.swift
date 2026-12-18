@@ -310,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 	private func refreshServices() {
 		configStore.refreshInstalledBrowsers()
+		configStore.refreshInstalledTerminals()
 		refreshSearchIndexes()
 		clipboardHistory.configure(
 			enabled: configStore.config.clipboardHistoryEnabled,

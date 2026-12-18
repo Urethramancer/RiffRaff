@@ -252,11 +252,44 @@ final class CommandRunnerService {
 		previewTab = .body
 	}
 
+	nonisolated static func resolvedTerminalBundleID(configured: String?) -> String {
+		guard let trimmed = configured?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+			return ConfigStore.defaultTerminalBundleID
+		}
+		return trimmed
+	}
+
+	nonisolated static func launchArguments(forTerminalBundleID bundleID: String, scriptURL: URL, directoryURL: URL) -> [String]? {
+		switch bundleID {
+		case "com.mitchellh.ghostty":
+			return ["-e", scriptURL.path]
+		case "org.alacritty":
+			return ["--working-directory", directoryURL.path, "-e", scriptURL.path]
+		case "net.kovidgoyal.kitty":
+			return ["--directory", directoryURL.path, scriptURL.path]
+		case "com.github.wez.wezterm":
+			return ["start", "--cwd", directoryURL.path, "--", scriptURL.path]
+		default:
+			return nil
+		}
+	}
+
 	func openInTerminal(
 		directoryURL: URL, command: String? = nil, paths: [String]? = nil,
 		completion: ((Error?) -> Void)? = nil
 	) {
-		guard let terminalURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+		let preferredBundleID = Self.resolvedTerminalBundleID(configured: configStore?.config.terminalBundleID)
+		let resolvedBundleID: String
+		let terminalURL: URL
+		if let preferredURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: preferredBundleID) {
+			resolvedBundleID = preferredBundleID
+			terminalURL = preferredURL
+		} else if preferredBundleID != ConfigStore.defaultTerminalBundleID,
+				  let fallbackURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ConfigStore.defaultTerminalBundleID) {
+			NSLog("RiffRaff: configured terminal %@ is unavailable, falling back to Terminal.app", preferredBundleID)
+			resolvedBundleID = ConfigStore.defaultTerminalBundleID
+			terminalURL = fallbackURL
+		} else {
 			NSLog("RiffRaff: Terminal is unavailable")
 			completion?(CocoaError(.fileNoSuchFile))
 			return
@@ -295,7 +328,7 @@ final class CommandRunnerService {
 		let config = NSWorkspace.OpenConfiguration()
 		config.activates = true
 		let previouslyRunning = LaunchedProcessTracker.runningAppPIDs()
-		NSWorkspace.shared.open([scriptURL ?? directoryURL], withApplicationAt: terminalURL, configuration: config) { app, error in
+		let handleLaunch: (NSRunningApplication?, Error?) -> Void = { app, error in
 			Task { @MainActor in
 				if error == nil {
 					self.processTracker?.recordLaunch(app, excluding: previouslyRunning)
@@ -308,6 +341,15 @@ final class CommandRunnerService {
 				}
 				completion?(error)
 			}
+		}
+
+		if let scriptURL,
+		   let args = Self.launchArguments(forTerminalBundleID: resolvedBundleID, scriptURL: scriptURL, directoryURL: directoryURL) {
+			config.arguments = args
+			config.createsNewApplicationInstance = true
+			NSWorkspace.shared.openApplication(at: terminalURL, configuration: config, completionHandler: handleLaunch)
+		} else {
+			NSWorkspace.shared.open([scriptURL ?? directoryURL], withApplicationAt: terminalURL, configuration: config, completionHandler: handleLaunch)
 		}
 	}
 

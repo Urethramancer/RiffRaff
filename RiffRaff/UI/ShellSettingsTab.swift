@@ -1,15 +1,60 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Settings tab for configuring the shell working directory and command `PATH`.
+/// Settings tab for configuring the terminal application, shell working directory, and command `PATH`.
 struct ShellSettingsTab: View {
 	@Bindable var configStore: ConfigStore
 
 	@State private var selectedPathDir: String?
 	@State private var newPathEntry: String = ""
+	@State private var terminalSelectionError: String?
 
 	var body: some View {
 		Form {
+			Section("Terminal Application") {
+				Picker(
+					"Terminal App",
+					selection: Binding(
+						get: { configStore.config.terminalBundleID ?? "" },
+						set: { newValue in
+							configStore.config.terminalBundleID = newValue.isEmpty ? nil : newValue
+							terminalSelectionError = nil
+							configStore.save()
+						}
+					)
+				) {
+					Text("Default (Terminal.app)").tag("")
+					ForEach(configStore.installedTerminals) { terminal in
+						Text(terminal.name).tag(terminal.bundleID)
+					}
+					if let configured = configStore.config.terminalBundleID,
+					   !configured.isEmpty,
+					   !configStore.installedTerminals.contains(where: { $0.bundleID == configured }) {
+						Text("\(configured) (Unavailable)").tag(configured)
+					}
+				}
+
+				HStack(spacing: 8) {
+					Button("Choose Application…") {
+						chooseTerminalApplication()
+					}
+					if configStore.config.terminalBundleID != nil {
+						Button("Reset to Terminal.app") {
+							configStore.config.terminalBundleID = nil
+							terminalSelectionError = nil
+							configStore.save()
+						}
+					}
+				}
+
+				if let terminalSelectionError {
+					Text(terminalSelectionError)
+						.font(.caption)
+						.foregroundStyle(.red)
+				}
+			}
+
 			Section("Working Directory for Shell Commands") {
 				HStack(spacing: 8) {
 					TextField(
@@ -126,6 +171,25 @@ struct ShellSettingsTab: View {
 			}
 		}
 		.formStyle(.grouped)
+	}
+
+	private func chooseTerminalApplication() {
+		let panel = NSOpenPanel()
+		panel.canChooseDirectories = false
+		panel.canChooseFiles = true
+		panel.allowsMultipleSelection = false
+		panel.allowedContentTypes = [.application]
+		panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+		if panel.runModal() == .OK, let url = panel.url {
+			guard let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty else {
+				terminalSelectionError = "Selected item is not a valid macOS application bundle."
+				return
+			}
+			terminalSelectionError = nil
+			configStore.config.terminalBundleID = bundleID
+			configStore.save()
+			configStore.refreshInstalledTerminals()
+		}
 	}
 
 	private func chooseWorkingDirectory() {

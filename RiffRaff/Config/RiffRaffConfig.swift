@@ -498,6 +498,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var webSearchEnabled: Bool
 	var inputHistoryLimit: Int
 	var calculatorAllowBothDecimalSeparators: Bool
+	var terminalBundleID: String?
 
 	static let defaultWebSearchTemplate = "https://duckduckgo.com/?q={query}"
 	static let defaultInputHistoryLimit = 50
@@ -526,7 +527,8 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		macOSShortcuts: [String: String] = [:],
 		webSearchEnabled: Bool = true,
 		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit,
-		calculatorAllowBothDecimalSeparators: Bool = false
+		calculatorAllowBothDecimalSeparators: Bool = false,
+		terminalBundleID: String? = nil
 	) {
 		self.hotKey = hotKey
 		self.maxResults = maxResults
@@ -551,6 +553,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.webSearchEnabled = webSearchEnabled
 		self.inputHistoryLimit = Self.clampedInputHistoryLimit(inputHistoryLimit)
 		self.calculatorAllowBothDecimalSeparators = calculatorAllowBothDecimalSeparators
+		self.terminalBundleID = terminalBundleID
 	}
 
 	init(from decoder: Decoder) throws {
@@ -596,6 +599,9 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 			Bool.self,
 			forKey: .calculatorAllowBothDecimalSeparators
 		) ?? defaults.calculatorAllowBothDecimalSeparators
+		let decodedTerminal = try container.decodeIfPresent(String.self, forKey: .terminalBundleID)?
+			.trimmingCharacters(in: .whitespacesAndNewlines)
+		terminalBundleID = (decodedTerminal?.isEmpty == false) ? decodedTerminal : defaults.terminalBundleID
 	}
 
 	private enum LegacySearchKey: String, CodingKey { case webSearchTemplate }

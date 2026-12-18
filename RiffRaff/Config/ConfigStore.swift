@@ -1,9 +1,19 @@
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 /// Represents an installed web browser selectable for URL keyword actions.
 struct BrowserInfo: Identifiable, Hashable {
+	let bundleID: String
+	let name: String
+	let url: URL
+
+	var id: String { bundleID }
+}
+
+/// Represents an installed terminal application selectable for terminal commands.
+struct TerminalInfo: Identifiable, Hashable {
 	let bundleID: String
 	let name: String
 	let url: URL
@@ -16,6 +26,7 @@ struct BrowserInfo: Identifiable, Hashable {
 final class ConfigStore {
 	var config: RiffRaffConfig
 	private(set) var installedBrowsers: [BrowserInfo] = []
+	private(set) var installedTerminals: [TerminalInfo] = []
 	let configFileURL: URL
 	let isFirstRun: Bool
 
@@ -36,6 +47,7 @@ final class ConfigStore {
 			save()
 		}
 		refreshInstalledBrowsers()
+		refreshInstalledTerminals()
 	}
 
 	static func defaultAppSupportDirectory() -> URL {
@@ -103,5 +115,54 @@ final class ConfigStore {
 		}
 
 		installedBrowsers = browsers.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+	}
+
+	nonisolated static let defaultTerminalBundleID = "com.apple.Terminal"
+
+	private static let knownTerminalBundleIDs: [String] = [
+		"com.apple.Terminal",
+		"com.googlecode.iterm2",
+		"com.mitchellh.ghostty",
+		"dev.warp.Warp-Stable",
+		"net.kovidgoyal.kitty",
+		"org.alacritty",
+		"com.github.wez.wezterm",
+		"co.zeit.hyper",
+		"org.tabby",
+		"com.raphaelamorim.rio",
+		"dev.commandline.waveterm"
+	]
+
+	func refreshInstalledTerminals() {
+		var candidateURLs: [URL] = []
+		for bundleID in Self.knownTerminalBundleIDs {
+			if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+				candidateURLs.append(url)
+			}
+		}
+		if let commandType = UTType("com.apple.terminal.shell-script") {
+			candidateURLs.append(contentsOf: NSWorkspace.shared.urlsForApplications(toOpen: commandType))
+		}
+		if let configured = config.terminalBundleID?.trimmingCharacters(in: .whitespacesAndNewlines),
+		   !configured.isEmpty,
+		   let customURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: configured) {
+			candidateURLs.append(customURL)
+		}
+
+		var seen = Set<String>()
+		var terminals: [TerminalInfo] = []
+		for appURL in candidateURLs {
+			guard let bundle = Bundle(url: appURL),
+				  let bundleID = bundle.bundleIdentifier,
+				  !seen.contains(bundleID) else {
+				continue
+			}
+			seen.insert(bundleID)
+			let name = FileManager.default.displayName(atPath: appURL.path)
+				.replacingOccurrences(of: ".app", with: "")
+			terminals.append(TerminalInfo(bundleID: bundleID, name: name, url: appURL))
+		}
+
+		installedTerminals = terminals.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 	}
 }

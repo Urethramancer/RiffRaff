@@ -800,4 +800,30 @@ final class RiffRaffTests: XCTestCase {
 		XCTAssertFalse(second.isFirstRun)
 		XCTAssertEqual(second.config.hotKey, .defaultHotKey)
 	}
+
+	func testTerminalAppPreferenceConfigAndLaunchHelpers() throws {
+		var config = RiffRaffConfig.defaultConfig
+		XCTAssertNil(config.terminalBundleID)
+		XCTAssertEqual(CommandRunnerService.resolvedTerminalBundleID(configured: config.terminalBundleID), "com.apple.Terminal")
+		XCTAssertEqual(CommandRunnerService.resolvedTerminalBundleID(configured: "   "), "com.apple.Terminal")
+		XCTAssertEqual(CommandRunnerService.resolvedTerminalBundleID(configured: "com.googlecode.iterm2"), "com.googlecode.iterm2")
+
+		config.terminalBundleID = "com.mitchellh.ghostty"
+		let data = try JSONEncoder().encode(config)
+		let decoded = try JSONDecoder().decode(RiffRaffConfig.self, from: data)
+		XCTAssertEqual(decoded.terminalBundleID, "com.mitchellh.ghostty")
+
+		let scriptURL = URL(fileURLWithPath: "/tmp/Riff-Raff.command")
+		let directoryURL = URL(fileURLWithPath: "/Users/example/project")
+		XCTAssertNil(CommandRunnerService.launchArguments(forTerminalBundleID: "com.apple.Terminal", scriptURL: scriptURL, directoryURL: directoryURL))
+		XCTAssertNil(CommandRunnerService.launchArguments(forTerminalBundleID: "com.googlecode.iterm2", scriptURL: scriptURL, directoryURL: directoryURL))
+		XCTAssertEqual(
+			CommandRunnerService.launchArguments(forTerminalBundleID: "com.mitchellh.ghostty", scriptURL: scriptURL, directoryURL: directoryURL),
+			["-e", "/tmp/Riff-Raff.command"]
+		)
+		XCTAssertEqual(
+			CommandRunnerService.launchArguments(forTerminalBundleID: "org.alacritty", scriptURL: scriptURL, directoryURL: directoryURL),
+			["--working-directory", "/Users/example/project", "-e", "/tmp/Riff-Raff.command"]
+		)
+	}
 }
