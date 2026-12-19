@@ -215,6 +215,57 @@ final class LauncherCommandsTests: XCTestCase {
 		XCTAssertNil(history.older(from: ""))
 	}
 
+	func testInputHistoryCategoriesLimitsAndPersistence() throws {
+		let temporary = try temporaryDirectory()
+		defer { try? FileManager.default.removeItem(at: temporary) }
+		let historyURL = temporary.appendingPathComponent("input-history.json")
+
+		var config = RiffRaffConfig.defaultConfig
+		config.inputHistoryLimit = 4
+		config.setInputHistoryRule(InputHistoryRule(enabled: true, limit: 2), for: .atCommands)
+		config.setInputHistoryRule(InputHistoryRule(enabled: false, limit: 10), for: .clipboardQueries)
+		config.setInputHistoryRule(InputHistoryRule(enabled: true, limit: 1), for: .shellCommands)
+
+		var history = LauncherInputHistory(fileURL: historyURL)
+		history.record("@days until xmas", category: .atCommands, config: config)
+		history.record("cb secret", category: .clipboardQueries, config: config)
+		history.record("!ls -la", category: .shellCommands, config: config)
+		history.record("!git status", category: .shellCommands, config: config)
+		history.record("@hours since 12:00 UTC", category: .atCommands, config: config)
+		history.record("@help", category: .atCommands, config: config)
+		history.record("Safari", category: .searches, config: config)
+
+		XCTAssertEqual(history.entries, ["Safari", "@help", "@hours since 12:00 UTC", "!git status"])
+
+		// Disabling @-commands removes existing @-command entries.
+		config.setInputHistoryRule(InputHistoryRule(enabled: false, limit: 2), for: .atCommands)
+		history.applyConfig(config)
+		XCTAssertEqual(history.entries, ["Safari", "!git status"])
+
+		// Verify QueryMode classification covers all history categories.
+		XCTAssertEqual(QueryMode.internalCommand(query: "help").historyCategory, .atCommands)
+		XCTAssertEqual(QueryMode.shellCommand(command: "ls").historyCategory, .shellCommands)
+		XCTAssertEqual(QueryMode.search.historyCategory, .searches)
+		XCTAssertEqual(QueryMode.clipboardHistory(filter: "").historyCategory, .clipboardQueries)
+		XCTAssertNil(QueryMode.empty.historyCategory)
+
+		// Verify persistence round-trip.
+		let expectation = expectation(description: "Save input history")
+		DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.15) {
+			expectation.fulfill()
+		}
+		wait(for: [expectation], timeout: 2.0)
+
+		let reloaded = LauncherInputHistory(fileURL: historyURL)
+		XCTAssertEqual(reloaded.entries, ["Safari", "!git status"])
+
+		// Verify config round-trip of inputHistoryRules.
+		let encoded = try JSONEncoder().encode(config)
+		let decoded = try JSONDecoder().decode(RiffRaffConfig.self, from: encoded)
+		XCTAssertEqual(decoded.inputHistoryRule(for: .atCommands), InputHistoryRule(enabled: false, limit: 2))
+		XCTAssertEqual(decoded.inputHistoryRule(for: .shellCommands), InputHistoryRule(enabled: true, limit: 1))
+	}
+
 	func testSteamAndItsIndexedBundleShareOneSearchResult() throws {
 		let temporary = try temporaryDirectory()
 		defer { try? FileManager.default.removeItem(at: temporary) }

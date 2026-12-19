@@ -25,7 +25,11 @@ struct LauncherView: View {
 	@State private var contextOrigin: (query: String, itemID: String)?
 	@State private var restoredSelectionID: String?
 	@State private var runningAppState: SelectedAppState?
-	@State private var inputHistory = LauncherInputHistory()
+	@State private var inputHistory = LauncherInputHistory(
+		fileURL: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+			? LauncherInputHistory.defaultHistoryURL()
+			: nil
+	)
 
 	private struct SelectedAppState: Equatable {
 		let instance: AppInstance
@@ -110,9 +114,12 @@ struct LauncherView: View {
 		}
 		.onChange(of: commandRunner.isDrawerVisible) { _, _ in updateSize() }
 		.onChange(of: configStore.config) { _, config in
-			inputHistory.applyLimit(config.inputHistoryLimit)
+			inputHistory.applyConfig(config)
 			queryRouter.syncFavicons()
 			syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false)
+		}
+		.onReceive(NotificationCenter.default.publisher(for: .riffRaffClearInputHistory)) { _ in
+			inputHistory.clear()
 		}
 		.onChange(of: queryRouter.query) { _, input in
 			inputHistory.inputChanged(to: input)
@@ -422,9 +429,22 @@ struct LauncherView: View {
 		executeResult(item)
 	}
 
+	private func recordCurrentInput() {
+		let input = queryRouter.query
+		let config = configStore.config
+		let mode = QueryRouter.classifyMode(
+			query: input,
+			keywords: config.keywords,
+			clipboardKeyword: config.clipboardKeyword,
+			clipboardEnabled: config.clipboardHistoryEnabled
+		)
+		guard let category = mode.historyCategory else { return }
+		inputHistory.record(input, category: category, config: config)
+	}
+
 	private func executeResult(_ item: LauncherItem) {
 		pendingSearchSubmit = nil
-		inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
+		recordCurrentInput()
 		sidebarBuilder.executePrimary(item: item, editShell: editShellHistory) {
 			onDismiss(false)
 		}
@@ -437,7 +457,7 @@ struct LauncherView: View {
 
 	private func performSidebarAction(_ action: MicroSidebarAction) {
 		pendingSearchSubmit = nil
-		inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
+		recordCurrentInput()
 		action.perform()
 	}
 
@@ -615,6 +635,10 @@ struct LauncherView: View {
 				} else if isSidebarFocused {
 					isSidebarFocused = false
 				} else {
+					if case .internalCommand(let argument) = queryRouter.mode,
+					   !argument.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+						recordCurrentInput()
+					}
 					clearShellContext()
 					onDismiss(true)
 				}
@@ -627,7 +651,7 @@ struct LauncherView: View {
 			onEquals: {
 				guard !feedback.isConfirmation, let result = queryRouter.evaluateCalculation() else { return false }
 				pendingSearchSubmit = nil
-				inputHistory.record(queryRouter.query, limit: configStore.config.inputHistoryLimit)
+				recordCurrentInput()
 				queryRouter.query = result
 				return true
 			},

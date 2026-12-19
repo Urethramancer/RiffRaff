@@ -137,17 +137,58 @@ struct SearchSettingsTab: View {
 					.foregroundStyle(.secondary)
 			}
 
-			Section("Search Input History") {
-				Stepper("History Limit: \(configStore.config.inputHistoryLimit) entries", value: Binding(
+			Section("Command & Input History") {
+				Stepper("Overall Limit: \(configStore.config.inputHistoryLimit) entries", value: Binding(
 					get: { configStore.config.inputHistoryLimit },
 					set: {
-						configStore.config.inputHistoryLimit = $0
+						configStore.config.inputHistoryLimit = RiffRaffConfig.clampedInputHistoryLimit($0)
 						configStore.save()
 					}
 				), in: RiffRaffConfig.inputHistoryLimits)
-				Text("Up recalls submitted input. Set the limit to 0 to turn history off. History is kept for this session.")
-					.font(.caption)
-					.foregroundStyle(.secondary)
+
+				ForEach(InputHistoryCategory.allCases) { category in
+					let rule = configStore.config.inputHistoryRule(for: category)
+					HStack {
+						Toggle(category.displayName, isOn: Binding(
+							get: { configStore.config.inputHistoryRule(for: category).enabled },
+							set: { enabled in
+								var updated = configStore.config.inputHistoryRule(for: category)
+								updated.enabled = enabled
+								configStore.config.setInputHistoryRule(updated, for: category)
+								configStore.save()
+							}
+						))
+						.disabled(configStore.config.inputHistoryLimit == 0)
+
+						Spacer()
+
+						Stepper(
+							"\(rule.limit) entries",
+							value: Binding(
+								get: { configStore.config.inputHistoryRule(for: category).limit },
+								set: { newLimit in
+									var updated = configStore.config.inputHistoryRule(for: category)
+									updated.limit = newLimit
+									configStore.config.setInputHistoryRule(updated, for: category)
+									configStore.save()
+								}
+							),
+							in: RiffRaffConfig.inputHistoryLimits
+						)
+						.fixedSize()
+						.disabled(!rule.enabled || configStore.config.inputHistoryLimit == 0)
+					}
+				}
+
+				HStack {
+					Text("Up recalls submitted input (and @-commands dismissed with Esc). Set a limit to 0 or disable a category to stop storing it.")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+					Spacer()
+					Button("Clear History", role: .destructive) {
+						NotificationCenter.default.post(name: .riffRaffClearInputHistory, object: nil)
+					}
+				}
 			}
 
 			Section("Calculator") {

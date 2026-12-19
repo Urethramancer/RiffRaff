@@ -140,6 +140,19 @@ enum QueryMode: Equatable {
 			return "@"
 		}
 	}
+
+	var historyCategory: InputHistoryCategory? {
+		switch self {
+		case .empty: return nil
+		case .internalCommand: return .atCommands
+		case .shellCommand: return .shellCommands
+		case .keyword: return .keywords
+		case .path: return .paths
+		case .webURL: return .webURLs
+		case .search: return .searches
+		case .clipboardHistory: return .clipboardQueries
+		}
+	}
 }
 
 /// Logical grouping inside the micro-sidebar.

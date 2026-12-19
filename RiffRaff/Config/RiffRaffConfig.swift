@@ -473,6 +473,39 @@ nonisolated enum PathCompletionMode: String, Codable, CaseIterable, Identifiable
 	}
 }
 
+/// Categories of launcher input that can be stored and recalled with Up/Down.
+nonisolated enum InputHistoryCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+	case atCommands = "at_commands"
+	case shellCommands = "shell_commands"
+	case keywords = "keywords"
+	case paths = "paths"
+	case webURLs = "web_urls"
+	case searches = "searches"
+	case clipboardQueries = "clipboard_queries"
+
+	var id: String { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .atCommands: return "@-Commands"
+		case .shellCommands: return "Shell Commands (!)"
+		case .keywords: return "Keyword Shortcuts"
+		case .paths: return "File & Folder Paths"
+		case .webURLs: return "Web URLs"
+		case .searches: return "Searches & Calculations"
+		case .clipboardQueries: return "Clipboard Queries"
+		}
+	}
+}
+
+/// Per-category storage preference and entry limit for launcher input history.
+nonisolated struct InputHistoryRule: Codable, Equatable, Sendable {
+	var enabled: Bool
+	var limit: Int
+
+	static let defaultRule = InputHistoryRule(enabled: true, limit: 50)
+}
+
 /// Root configuration persisted to Application Support.
 nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var hotKey: HotKeyShortcut
@@ -497,12 +530,16 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var macOSShortcuts: [String: String]
 	var webSearchEnabled: Bool
 	var inputHistoryLimit: Int
+	var inputHistoryRules: [String: InputHistoryRule]
 	var calculatorAllowBothDecimalSeparators: Bool
 	var terminalBundleID: String?
 
 	static let defaultWebSearchTemplate = "https://duckduckgo.com/?q={query}"
 	static let defaultInputHistoryLimit = 50
-	static let inputHistoryLimits = 0...50
+	static let inputHistoryLimits = 0...200
+	static let defaultInputHistoryRules: [String: InputHistoryRule] = Dictionary(
+		uniqueKeysWithValues: InputHistoryCategory.allCases.map { ($0.rawValue, .defaultRule) }
+	)
 
 	init(
 		hotKey: HotKeyShortcut,
@@ -527,6 +564,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		macOSShortcuts: [String: String] = [:],
 		webSearchEnabled: Bool = true,
 		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit,
+		inputHistoryRules: [String: InputHistoryRule] = RiffRaffConfig.defaultInputHistoryRules,
 		calculatorAllowBothDecimalSeparators: Bool = false,
 		terminalBundleID: String? = nil
 	) {
@@ -552,6 +590,9 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		self.macOSShortcuts = macOSShortcuts
 		self.webSearchEnabled = webSearchEnabled
 		self.inputHistoryLimit = Self.clampedInputHistoryLimit(inputHistoryLimit)
+		self.inputHistoryRules = inputHistoryRules.mapValues {
+			InputHistoryRule(enabled: $0.enabled, limit: Self.clampedInputHistoryLimit($0.limit))
+		}
 		self.calculatorAllowBothDecimalSeparators = calculatorAllowBothDecimalSeparators
 		self.terminalBundleID = terminalBundleID
 	}
@@ -595,6 +636,11 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		inputHistoryLimit = Self.clampedInputHistoryLimit(
 			try container.decodeIfPresent(Int.self, forKey: .inputHistoryLimit) ?? defaults.inputHistoryLimit
 		)
+		let decodedHistoryRules = try container.decodeIfPresent([String: InputHistoryRule].self, forKey: .inputHistoryRules)
+			?? defaults.inputHistoryRules
+		inputHistoryRules = decodedHistoryRules.mapValues {
+			InputHistoryRule(enabled: $0.enabled, limit: Self.clampedInputHistoryLimit($0.limit))
+		}
 		calculatorAllowBothDecimalSeparators = try container.decodeIfPresent(
 			Bool.self,
 			forKey: .calculatorAllowBothDecimalSeparators
@@ -629,6 +675,21 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 
 	static func clampedInputHistoryLimit(_ value: Int) -> Int {
 		min(max(value, inputHistoryLimits.lowerBound), inputHistoryLimits.upperBound)
+	}
+
+	func inputHistoryRule(for category: InputHistoryCategory) -> InputHistoryRule {
+		guard let rule = inputHistoryRules[category.rawValue] else { return .defaultRule }
+		return InputHistoryRule(
+			enabled: rule.enabled,
+			limit: Self.clampedInputHistoryLimit(rule.limit)
+		)
+	}
+
+	mutating func setInputHistoryRule(_ rule: InputHistoryRule, for category: InputHistoryCategory) {
+		inputHistoryRules[category.rawValue] = InputHistoryRule(
+			enabled: rule.enabled,
+			limit: Self.clampedInputHistoryLimit(rule.limit)
+		)
 	}
 
 	static let supportedUIScalePercents: [Int] = [100, 125, 150, 175, 200, 225, 250]
