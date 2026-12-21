@@ -47,13 +47,93 @@ final class RiffRaffTests: XCTestCase {
 			"CFBundleName": "Code",
 			"CFBundleIdentifier": "com.microsoft.VSCode",
 			"CFBundleURLTypes": [
-				["CFBundleURLSchemes": ["vscode"]]
+				["CFBundleURLSchemes": ["vscode", "https"]]
 			]
 		]
 		let aliases = SpotlightSearchService.extractBundleAliases(infoDictionary: info)
 		XCTAssertTrue(aliases.contains("Code"))
 		XCTAssertTrue(aliases.contains("VSCode"))
 		XCTAssertTrue(aliases.contains("vscode"))
+		XCTAssertFalse(aliases.contains("https"))
+
+		let genericBundleInfo: [String: Any] = [
+			"CFBundleName": "Insomnia",
+			"CFBundleIdentifier": "com.insomnia.app",
+			"CFBundleURLTypes": [
+				["CFBundleURLSchemes": ["http", "app", "insomnia"]]
+			]
+		]
+		let genericAliases = SpotlightSearchService.extractBundleAliases(infoDictionary: genericBundleInfo)
+		XCTAssertFalse(genericAliases.contains("app"))
+		XCTAssertFalse(genericAliases.contains("http"))
+		XCTAssertTrue(genericAliases.contains("insomnia"))
+	}
+
+	func testMultiWordAppMatchingAndRanking() throws {
+		// Whole-word prefix beats partial prefix on single-word apps.
+		let appStore = try XCTUnwrap(FuzzyMatcher.score(query: "app", candidate: "App Store"))
+		let apps = try XCTUnwrap(FuzzyMatcher.score(query: "app", candidate: "Apps"))
+		let applications = try XCTUnwrap(FuzzyMatcher.score(query: "app", candidate: "Applications"))
+		XCTAssertGreaterThan(appStore, apps)
+		XCTAssertGreaterThan(apps, applications)
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: appStore), 2)
+
+		// Multi-word token queries (in-order and out-of-order) match strongly as class 2.
+		let actMon = try XCTUnwrap(FuzzyMatcher.score(query: "act mon", candidate: "Activity Monitor"))
+		let visCode = try XCTUnwrap(FuzzyMatcher.score(query: "vis code", candidate: "Visual Studio Code"))
+		let reversed = try XCTUnwrap(FuzzyMatcher.score(query: "store app", candidate: "App Store"))
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: actMon), 2)
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: visCode), 2)
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: reversed), 2)
+		XCTAssertFalse(FuzzyMatcher.isAcronym(actMon))
+		XCTAssertGreaterThan(actMon, reversed)
+
+		// Joined multi-word queries match strongly as class 2.
+		let joinedExact = try XCTUnwrap(FuzzyMatcher.score(query: "appstore", candidate: "App Store"))
+		let joinedPrefix = try XCTUnwrap(FuzzyMatcher.score(query: "diskutil", candidate: "Disk Utility"))
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: joinedExact), 2)
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: joinedPrefix), 2)
+		XCTAssertGreaterThan(joinedExact, joinedPrefix)
+
+		// Whole non-first word matches (3+ chars) match as class 2 so they rank ahead of web search.
+		let secondWord = try XCTUnwrap(FuzzyMatcher.score(query: "store", candidate: "App Store"))
+		let monitorWord = try XCTUnwrap(FuzzyMatcher.score(query: "monitor", candidate: "Activity Monitor"))
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: secondWord), 2)
+		XCTAssertEqual(FuzzyMatcher.matchClass(for: monitorWord), 2)
+		XCTAssertFalse(FuzzyMatcher.isAcronym(secondWord))
+
+		// Ranking "app" surfaces App Store first and avoids a noisy AppStore alias label.
+		let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+		let tracker = UsageTracker(historyFileURL: tempDir.appendingPathComponent("history.json"))
+
+		let entries = [
+			SpotlightSearchService.AppEntry(
+				url: URL(fileURLWithPath: "/System/Applications/App Store.app"),
+				name: "App Store",
+				aliases: ["AppStore"],
+				icon: NSImage()
+			),
+			SpotlightSearchService.AppEntry(
+				url: URL(fileURLWithPath: "/System/Applications/Apps.app"),
+				name: "Apps",
+				aliases: [],
+				icon: NSImage()
+			),
+			SpotlightSearchService.AppEntry(
+				url: URL(fileURLWithPath: "/Applications/Insomnia.app"),
+				name: "Insomnia",
+				aliases: SpotlightSearchService.extractBundleAliases(infoDictionary: [
+					"CFBundleIdentifier": "com.insomnia.app"
+				]),
+				icon: NSImage()
+			)
+		]
+
+		let ranked = SpotlightSearchService.rankApplications(entries, steamGames: [], query: "app", usageTracker: tracker, limit: 12)
+		XCTAssertEqual(ranked.map(\.title), ["App Store", "Apps"])
+		XCTAssertFalse(ranked[0].subtitle.contains("Alias:"))
 	}
 
 	func testKeywordExpansionAndArguments() {

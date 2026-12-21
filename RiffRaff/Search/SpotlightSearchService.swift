@@ -164,12 +164,26 @@ final class SpotlightSearchService {
 				continue
 			}
 
-			var bestScore = FuzzyMatcher.score(query: query, candidate: app.name)
+			let primaryScore = FuzzyMatcher.score(query: query, candidate: app.name)
+			var bestScore = primaryScore
 			var aliasMatch: String?
 			let aliases = app.aliases.count > 1 ? app.aliases.sorted() : app.aliases
 			for alias in aliases {
-				if let aliasScore = FuzzyMatcher.score(query: query, candidate: alias),
-				   aliasScore > (bestScore ?? 0) {
+				guard let aliasScore = FuzzyMatcher.score(query: query, candidate: alias) else { continue }
+				let shouldUseAlias: Bool
+				if let currentBest = bestScore {
+					if let primaryScore, aliasMatch == nil {
+						let aliasClass = FuzzyMatcher.matchClass(for: aliasScore)
+						let primaryClass = FuzzyMatcher.matchClass(for: primaryScore)
+						shouldUseAlias = aliasClass > primaryClass
+							|| (aliasClass == primaryClass && aliasScore > primaryScore + 25.0)
+					} else {
+						shouldUseAlias = aliasScore > currentBest
+					}
+				} else {
+					shouldUseAlias = true
+				}
+				if shouldUseAlias {
 					bestScore = aliasScore
 					aliasMatch = alias
 				}
@@ -428,6 +442,15 @@ final class SpotlightSearchService {
 		return AppEntry(url: url, name: display, aliases: aliases, icon: icon)
 	}
 
+	nonisolated private static let genericBundleIDComponents: Set<String> = [
+		"app", "application", "desktop", "mac", "macos", "osx",
+		"client", "launcher", "main", "gui", "electron", "helper", "agent"
+	]
+
+	nonisolated private static let genericURLSchemes: Set<String> = [
+		"http", "https", "file", "ftp", "mailto", "about", "data", "javascript", "app"
+	]
+
 	nonisolated static func extractBundleAliases(infoDictionary: [String: Any]?) -> [String] {
 		guard let info = infoDictionary else { return [] }
 		var aliases: [String] = []
@@ -440,13 +463,16 @@ final class SpotlightSearchService {
 
 		if let bundleID = info["CFBundleIdentifier"] as? String,
 		   let lastComponent = bundleID.split(separator: ".").last {
-			aliases.append(String(lastComponent))
+			let component = String(lastComponent)
+			if !genericBundleIDComponents.contains(component.lowercased()) {
+				aliases.append(component)
+			}
 		}
 
 		if let urlTypes = info["CFBundleURLTypes"] as? [[String: Any]] {
 			for entry in urlTypes {
 				if let schemes = entry["CFBundleURLSchemes"] as? [String] {
-					aliases.append(contentsOf: schemes)
+					aliases.append(contentsOf: schemes.filter { !genericURLSchemes.contains($0.lowercased()) })
 				}
 			}
 		}
