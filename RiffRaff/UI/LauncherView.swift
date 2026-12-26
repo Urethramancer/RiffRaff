@@ -72,6 +72,13 @@ struct LauncherView: View {
 						.frame(width: 330 * scale)
 				}
 				.frame(maxHeight: .infinity)
+
+				if case .internalCommand(let internalQuery) = queryRouter.mode {
+					Divider()
+						.opacity(0.45)
+
+					internalCommandHintBar(for: internalQuery)
+				}
 			}
 
 			if commandRunner.isDrawerVisible {
@@ -175,6 +182,50 @@ struct LauncherView: View {
 			runningAppState = state
 			syncSelectionSideEffects(for: selectedItem, resetSidebarFocus: false)
 		}
+	}
+
+	private func internalCommandHintBar(for internalQuery: String) -> some View {
+		let hint = InternalCommandHints.footer(for: internalQuery)
+		return VStack(alignment: .leading, spacing: 4 * scale) {
+			HStack(spacing: 8 * scale) {
+				Text(hint.category.uppercased())
+					.font(.system(size: 9.5 * scale, weight: .semibold))
+					.foregroundStyle(.secondary)
+					.fixedSize()
+
+				ScrollView(.horizontal, showsIndicators: false) {
+					HStack(spacing: 5 * scale) {
+						ForEach(hint.chips) { chip in
+							Button {
+								feedback.show(nil)
+								restoredSelectionID = nil
+								queryRouter.query = chip.insertionText
+							} label: {
+								Text(chip.label)
+									.font(.system(size: 11 * scale, weight: chip.isActive ? .semibold : .medium, design: .monospaced))
+									.padding(.horizontal, 7 * scale)
+									.padding(.vertical, 2 * scale)
+									.background(chip.isActive ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.06))
+									.foregroundStyle(chip.isActive ? Color.accentColor : Color.primary.opacity(0.85))
+									.clipShape(RoundedRectangle(cornerRadius: 5 * scale, style: .continuous))
+							}
+							.buttonStyle(.plain)
+						}
+					}
+				}
+			}
+
+			if let syntaxTip = hint.syntaxTip {
+				Text(syntaxTip)
+					.font(.system(size: 10 * scale))
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+					.truncationMode(.tail)
+			}
+		}
+		.padding(.horizontal, 12 * scale)
+		.padding(.vertical, 6 * scale)
+		.background(Color.primary.opacity(0.025))
 	}
 
 	private func feedbackBanner(_ message: String) -> some View {

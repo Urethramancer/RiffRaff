@@ -850,19 +850,23 @@ enum DateCalculationQuery {
 
 		let trimmed = argument.trimmingCharacters(in: .whitespacesAndNewlines)
 		if trimmed.isEmpty {
-			return [
-				LauncherItem(
-					id: "date:hint:\(unit.rawValue)",
-					kind: .utility(.informational),
-					title: "@\(command) — \(unit.pluralName.capitalized) Calculator",
-					subtitle: "Type a date or holiday, e.g. until xmas, until orthodox easter, since 21st September, or 2023-06-02 to 2026-12-15",
-					url: nil,
-					uti: nil,
-					score: 1400,
-					icon: icon,
-					matchClass: 3
-				)
-			]
+			let header = LauncherItem(
+				id: "date:hint:\(unit.rawValue)",
+				kind: .utility(.informational),
+				title: "@\(command) — \(unit.pluralName.capitalized) Calculator",
+				subtitle: "Type a date, time, or holiday — or pick an example below",
+				url: nil,
+				uti: nil,
+				score: 1400,
+				icon: icon,
+				matchClass: 3
+			)
+			return [header] + InternalCommandHints.dateExampleItems(
+				command: command,
+				unit: unit,
+				argument: "",
+				icon: icon
+			)
 		}
 
 		guard let result = DateCalculator.evaluateCommand(
@@ -873,19 +877,23 @@ enum DateCalculationQuery {
 			locale: locale,
 			tradition: tradition
 		) else {
-			return [
-				LauncherItem(
-					id: "date:parse:\(unit.rawValue):\(trimmed)",
-					kind: .utility(.informational),
-					title: "Couldn’t parse date “\(trimmed)”",
-					subtitle: "Try e.g. 21st September, 12th of April, scandinavian xmas, orthodox easter, or 2023-06-02",
-					url: nil,
-					uti: nil,
-					score: 1400,
-					icon: icon,
-					matchClass: 3
-				)
-			]
+			let header = LauncherItem(
+				id: "date:parse:\(unit.rawValue):\(trimmed)",
+				kind: .utility(.informational),
+				title: "Couldn’t parse date “\(trimmed)”",
+				subtitle: "Try an example below, or enter a date, holiday, or calendar modifier",
+				url: nil,
+				uti: nil,
+				score: 1400,
+				icon: icon,
+				matchClass: 3
+			)
+			return [header] + InternalCommandHints.dateExampleItems(
+				command: command,
+				unit: unit,
+				argument: trimmed,
+				icon: icon
+			)
 		}
 
 		return [

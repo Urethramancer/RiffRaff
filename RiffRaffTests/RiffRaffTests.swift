@@ -998,4 +998,54 @@ final class RiffRaffTests: XCTestCase {
 		let decodedLegacy = try JSONDecoder().decode(RiffRaffConfig.self, from: legacyJSON)
 		XCTAssertEqual(decodedLegacy.holidayTradition, .automatic)
 	}
+
+	func testInternalCommandHintsAndDateExampleRows() throws {
+		// Footer hint categories and active chip states.
+		let rootFooter = InternalCommandHints.footer(for: "")
+		XCTAssertEqual(rootFooter.category, "@ Commands")
+		XCTAssertTrue(rootFooter.chips.contains(where: { $0.name == "days" && $0.insertionText == "@days " }))
+		XCTAssertTrue(rootFooter.chips.contains(where: { $0.name == "help" && $0.insertionText == "@help" }))
+
+		let daysFooter = InternalCommandHints.footer(for: "days until xmas")
+		XCTAssertEqual(daysFooter.category, "Dates")
+		XCTAssertTrue(daysFooter.chips.contains(where: { $0.name == "days" && $0.isActive }))
+		XCTAssertTrue(daysFooter.syntaxTip?.contains("scandinavian") == true)
+
+		let hoursFooter = InternalCommandHints.footer(for: "hours since 12:00 UTC")
+		XCTAssertEqual(hoursFooter.category, "Dates")
+		XCTAssertTrue(hoursFooter.chips.contains(where: { $0.name == "hours" && $0.isActive }))
+		XCTAssertTrue(hoursFooter.syntaxTip?.contains("Timezones") == true)
+
+		let netFooter = InternalCommandHints.footer(for: "dns example.com")
+		XCTAssertEqual(netFooter.category, "Network")
+		XCTAssertTrue(netFooter.chips.contains(where: { $0.name == "dns" && $0.isActive }))
+
+		// Empty and incomplete date commands include selectable .searchInternal example rows below the header.
+		let emptyDays = try XCTUnwrap(DateCalculationQuery.items(command: "days", argument: ""))
+		XCTAssertGreaterThan(emptyDays.count, 1)
+		XCTAssertTrue(emptyDays.dropFirst().allSatisfy { item in
+			if case .utility(.searchInternal(let cmd)) = item.kind {
+				return cmd.hasPrefix("days ")
+			}
+			return false
+		})
+
+		let incompleteDays = try XCTUnwrap(DateCalculationQuery.items(command: "days", argument: "until sc"))
+		XCTAssertGreaterThan(incompleteDays.count, 1)
+		XCTAssertTrue(incompleteDays.contains(where: { $0.title.contains("scandinavian xmas") }))
+
+		// @prefs lists all tabs with General first when no filter is typed.
+		let store = ConfigStore()
+		let usage = UsageTracker()
+		let router = QueryRouter(
+			configStore: store,
+			usageTracker: usage,
+			spotlightService: SpotlightSearchService(applicationDirectories: [], includeSteamGames: false),
+			pathBrowser: PathBrowserService(usageTracker: usage),
+			alternativeApps: AlternativeAppsService()
+		)
+		router.query = "@prefs"
+		XCTAssertEqual(router.results.count, SettingsTab.allCases.count)
+		XCTAssertEqual(router.results.first?.id, "prefs:general")
+	}
 }

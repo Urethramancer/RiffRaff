@@ -845,7 +845,7 @@ final class QueryRouter {
 		case "process":
 			updated = systemProcessItems(filter: argument)
 		case "prefs":
-			let tabs = SettingsTab.allCases.filter { argument.isEmpty ? $0 == .general : $0.rawValue.hasPrefix(argument.lowercased()) }
+			let tabs = SettingsTab.allCases.filter { argument.isEmpty || $0.rawValue.hasPrefix(argument.lowercased()) }
 			let icon = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil) ?? NSImage()
 			updated = tabs.isEmpty ? [
 				LauncherItem(id: "prefs:unknown", kind: .utility(.invalidPreferences), title: "Unknown Settings tab",
