@@ -164,6 +164,7 @@ struct HelpView: View {
 				shortcutRow("@cent / @mill", "Centuries (@centuries) or millennia (@millennia) since, until, or between dates")
 				shortcutRow("@kin … @pictun", "Mayan Long Count: @kin (1d), @uinal/@winal (20d), @tun (360d), @katun (7,200d), @baktun (144,000d), @pictun (2,880,000d)")
 				bullet("Supports natural queries without @ (e.g. days until xmas, hours since 12:00 UTC), named holidays, and timezone/city suffixes (UTC, CET, Berlin, in New York, Tokyo).")
+				bullet("Holiday dates follow your Holiday Calendar setting in Settings → Search (auto-detected from region, currency, and timezone) and can be overridden inline: e.g. scandinavian xmas, english xmas, orthodox easter, xmas (nordic), or thanksgiving in canada.")
 			}
 			helpCard("Network Diagnostics") {
 				shortcutRow("@network [filter]", "List interfaces, state, and IPv4 and IPv6 addresses")

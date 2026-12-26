@@ -108,8 +108,9 @@ nonisolated enum DateCalculator {
 	static func evaluateNaturalQuery(
 		_ input: String,
 		now: Date = Date(),
-		calendar: Calendar = .current,
-		locale: Locale = .current
+		calendar: Calendar = .autoupdatingCurrent,
+		locale: Locale = .autoupdatingCurrent,
+		tradition: HolidayTradition = .automatic
 	) -> Result? {
 		var trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
 		if trimmed.hasSuffix("=") {
@@ -125,20 +126,20 @@ nonisolated enum DateCalculator {
 
 		switch prep {
 		case "since":
-			guard let target = parseDate(rest, referenceDate: now, direction: .since, calendar: calendar) else { return nil }
+			guard let target = parseDate(rest, referenceDate: now, direction: .since, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 			return formatResult(unit: unit, from: target, to: now, expression: trimmed, calendar: calendar, locale: locale)
 		case "until", "till", "to":
-			guard let target = parseDate(rest, referenceDate: now, direction: .until, calendar: calendar) else { return nil }
+			guard let target = parseDate(rest, referenceDate: now, direction: .until, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 			return formatResult(unit: unit, from: now, to: target, expression: trimmed, calendar: calendar, locale: locale)
 		case "between":
 			guard let (first, second) = splitRange(rest, separator: " and ") else { return nil }
-			guard let d1 = parseDate(first, referenceDate: now, direction: .auto, calendar: calendar),
-				  let d2 = parseDate(second, referenceDate: now, direction: .auto, calendar: calendar) else { return nil }
+			guard let d1 = parseDate(first, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay),
+				  let d2 = parseDate(second, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 			return formatResult(unit: unit, from: d1, to: d2, expression: trimmed, calendar: calendar, locale: locale)
 		case "from":
 			guard let (first, second) = splitRange(rest, separator: " to ") else { return nil }
-			guard let d1 = parseDate(first, referenceDate: now, direction: .auto, calendar: calendar),
-				  let d2 = parseDate(second, referenceDate: now, direction: .auto, calendar: calendar) else { return nil }
+			guard let d1 = parseDate(first, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay),
+				  let d2 = parseDate(second, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 			return formatResult(unit: unit, from: d1, to: d2, expression: trimmed, calendar: calendar, locale: locale)
 		default:
 			return nil
@@ -151,8 +152,9 @@ nonisolated enum DateCalculator {
 		unit: Unit,
 		argument: String,
 		now: Date = Date(),
-		calendar: Calendar = .current,
-		locale: Locale = .current
+		calendar: Calendar = .autoupdatingCurrent,
+		locale: Locale = .autoupdatingCurrent,
+		tradition: HolidayTradition = .automatic
 	) -> Result? {
 		var trimmed = argument.trimmingCharacters(in: .whitespacesAndNewlines)
 		if trimmed.hasSuffix("=") {
@@ -166,20 +168,20 @@ nonisolated enum DateCalculator {
 			let rest = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
 			switch firstWord {
 			case "since":
-				guard let target = parseDate(rest, referenceDate: now, direction: .since, calendar: calendar) else { return nil }
+				guard let target = parseDate(rest, referenceDate: now, direction: .since, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 				return formatResult(unit: unit, from: target, to: now, expression: "@\(unit.rawValue) \(trimmed)", calendar: calendar, locale: locale)
 			case "until", "till", "to":
-				guard let target = parseDate(rest, referenceDate: now, direction: .until, calendar: calendar) else { return nil }
+				guard let target = parseDate(rest, referenceDate: now, direction: .until, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 				return formatResult(unit: unit, from: now, to: target, expression: "@\(unit.rawValue) \(trimmed)", calendar: calendar, locale: locale)
 			case "between":
 				guard let (a, b) = splitRange(rest, separator: " and "),
-					  let d1 = parseDate(a, referenceDate: now, direction: .auto, calendar: calendar),
-					  let d2 = parseDate(b, referenceDate: now, direction: .auto, calendar: calendar) else { return nil }
+					  let d1 = parseDate(a, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay),
+					  let d2 = parseDate(b, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 				return formatResult(unit: unit, from: d1, to: d2, expression: "@\(unit.rawValue) \(trimmed)", calendar: calendar, locale: locale)
 			case "from":
 				guard let (a, b) = splitRange(rest, separator: " to "),
-					  let d1 = parseDate(a, referenceDate: now, direction: .auto, calendar: calendar),
-					  let d2 = parseDate(b, referenceDate: now, direction: .auto, calendar: calendar) else { return nil }
+					  let d1 = parseDate(a, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay),
+					  let d2 = parseDate(b, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 				return formatResult(unit: unit, from: d1, to: d2, expression: "@\(unit.rawValue) \(trimmed)", calendar: calendar, locale: locale)
 			default:
 				break
@@ -187,12 +189,12 @@ nonisolated enum DateCalculator {
 		}
 
 		if let (a, b) = splitRange(trimmed, separator: " to ") ?? splitRange(trimmed, separator: " and "),
-		   let d1 = parseDate(a, referenceDate: now, direction: .auto, calendar: calendar),
-		   let d2 = parseDate(b, referenceDate: now, direction: .auto, calendar: calendar) {
+		   let d1 = parseDate(a, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay),
+		   let d2 = parseDate(b, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) {
 			return formatResult(unit: unit, from: d1, to: d2, expression: "@\(unit.rawValue) \(trimmed)", calendar: calendar, locale: locale)
 		}
 
-		guard let target = parseDate(trimmed, referenceDate: now, direction: .auto, calendar: calendar) else { return nil }
+		guard let target = parseDate(trimmed, referenceDate: now, direction: .auto, calendar: calendar, locale: locale, tradition: tradition, preferTimeZoneSuffix: unit.isSubDay) else { return nil }
 		if unit.isSubDay {
 			if target <= now {
 				return formatResult(unit: unit, from: target, to: now, expression: "@\(unit.rawValue) \(trimmed)", calendar: calendar, locale: locale)
@@ -236,9 +238,34 @@ nonisolated enum DateCalculator {
 		_ raw: String,
 		referenceDate: Date,
 		direction: Direction,
-		calendar: Calendar = .current
+		calendar: Calendar = .autoupdatingCurrent,
+		locale: Locale = .autoupdatingCurrent,
+		tradition: HolidayTradition = .automatic,
+		preferTimeZoneSuffix: Bool = true
 	) -> Date? {
-		parseDate(raw, referenceDate: referenceDate, direction: direction, calendar: calendar, allowTimeZoneSuffix: true)
+		if !preferTimeZoneSuffix,
+		   let direct = parseDate(
+			raw,
+			referenceDate: referenceDate,
+			direction: direction,
+			calendar: calendar,
+			locale: locale,
+			tradition: tradition,
+			allowTimeZoneSuffix: false,
+			holidayOverride: nil
+		   ) {
+			return direct
+		}
+		return parseDate(
+			raw,
+			referenceDate: referenceDate,
+			direction: direction,
+			calendar: calendar,
+			locale: locale,
+			tradition: tradition,
+			allowTimeZoneSuffix: true,
+			holidayOverride: nil
+		)
 	}
 
 	private static func parseDate(
@@ -246,21 +273,28 @@ nonisolated enum DateCalculator {
 		referenceDate: Date,
 		direction: Direction,
 		calendar: Calendar,
-		allowTimeZoneSuffix: Bool
+		locale: Locale,
+		tradition: HolidayTradition,
+		allowTimeZoneSuffix: Bool,
+		holidayOverride: CalendarHolidays.Override?
 	) -> Date? {
 		let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !cleaned.isEmpty else { return nil }
 
-		// Timezone-qualified expressions: "12:00 UTC", "13:30 in Berlin", "noon New York", "xmas in Tokyo"
-		if allowTimeZoneSuffix, let (datePart, tz) = TimeZoneResolver.splitTrailingTimeZone(cleaned) {
+		// Timezone-qualified expressions: "12:00 UTC", "13:30 in Berlin", "noon New York", "xmas in Norway"
+		if allowTimeZoneSuffix, let (datePart, tz, matchedText) = TimeZoneResolver.splitTrailingTimeZone(cleaned) {
 			var tzCalendar = calendar
 			tzCalendar.timeZone = tz
+			let tzHolidayOverride = CalendarHolidays.override(forPhrase: matchedText) ?? holidayOverride
 			if let resolved = parseDate(
 				datePart,
 				referenceDate: referenceDate,
 				direction: direction,
 				calendar: tzCalendar,
-				allowTimeZoneSuffix: false
+				locale: locale,
+				tradition: tradition,
+				allowTimeZoneSuffix: false,
+				holidayOverride: tzHolidayOverride
 			) {
 				return resolved
 			}
@@ -272,7 +306,15 @@ nonisolated enum DateCalculator {
 		}
 
 		// Date + clock time (e.g. "2026-12-25 12:00", "yesterday 18:30", "xmas 09:00")
-		if let combined = parseDateWithClockTime(cleaned, referenceDate: referenceDate, direction: direction, calendar: calendar) {
+		if let combined = parseDateWithClockTime(
+			cleaned,
+			referenceDate: referenceDate,
+			direction: direction,
+			calendar: calendar,
+			locale: locale,
+			tradition: tradition,
+			holidayOverride: holidayOverride
+		) {
 			return combined
 		}
 
@@ -305,7 +347,15 @@ nonisolated enum DateCalculator {
 		}
 
 		// Named holidays, astronomical events, historical epochs, and weekdays
-		if let named = parseNamedDate(lower, referenceDate: referenceDate, today: today, direction: direction, calendar: calendar) {
+		if let named = parseNamedDate(
+			lower,
+			today: today,
+			direction: direction,
+			calendar: calendar,
+			locale: locale,
+			tradition: tradition,
+			holidayOverride: holidayOverride
+		) {
 			return named
 		}
 
@@ -370,7 +420,7 @@ nonisolated enum DateCalculator {
 		)
 	}
 
-	private static func resolveAnnualDate(
+	static func resolveAnnualDate(
 		month: Int,
 		day: Int,
 		currentYear: Int,
@@ -422,30 +472,18 @@ nonisolated enum DateCalculator {
 
 	private static func parseNamedDate(
 		_ lower: String,
-		referenceDate: Date,
 		today: Date,
 		direction: Direction,
-		calendar: Calendar
+		calendar: Calendar,
+		locale: Locale,
+		tradition: HolidayTradition,
+		holidayOverride: CalendarHolidays.Override?
 	) -> Date? {
 		let normalised = lower
 			.replacingOccurrences(of: "’", with: "'")
 			.replacingOccurrences(of: "‘", with: "'")
 			.split(whereSeparator: \.isWhitespace)
 			.joined(separator: " ")
-
-		// Fixed historical / computing epochs (exact dates, no year rolling).
-		switch normalised {
-		case "unix epoch", "epoch":
-			return makeValidDate(year: 1970, month: 1, day: 1, calendar: calendar)
-		case "y2k":
-			return makeValidDate(year: 2000, month: 1, day: 1, calendar: calendar)
-		case "moon landing", "apollo 11":
-			return makeValidDate(year: 1969, month: 7, day: 20, calendar: calendar)
-		case "mayan calendar", "baktun 13":
-			return makeValidDate(year: 2012, month: 12, day: 21, calendar: calendar)
-		default:
-			break
-		}
 
 		// Weekdays (e.g. "friday", "mon").
 		let weekdayLookup: [String: Int] = [
@@ -469,160 +507,15 @@ nonisolated enum DateCalculator {
 			return calendar.date(byAdding: .day, value: delta, to: today)
 		}
 
-		// Optional trailing 4-digit year, e.g. "xmas 2027" or "easter 2028".
-		var nameKey = normalised
-		var explicitYear: Int?
-		let words = normalised.split(separator: " ").map(String.init)
-		if words.count >= 2, let last = words.last, last.count == 4, last.allSatisfy(\.isNumber),
-		   let y = Int(last), (1...9999).contains(y) {
-			explicitYear = y
-			nameKey = words.dropLast().joined(separator: " ")
-		}
-
-		let currentYear = calendar.component(.year, from: today)
-
-		// Moveable holidays (Easter, Good Friday, Easter Monday, US Thanksgiving).
-		if let moveable = resolveMoveableHoliday(
-			nameKey,
-			explicitYear: explicitYear,
-			currentYear: currentYear,
+		return CalendarHolidays.resolve(
+			normalised,
 			today: today,
 			direction: direction,
-			calendar: calendar
-		) {
-			return moveable
-		}
-
-		// Fixed annual holidays & seasonal events.
-		let annualLookup: [String: (month: Int, day: Int)] = [
-			"new year": (1, 1),
-			"new years": (1, 1),
-			"new year's": (1, 1),
-			"new years day": (1, 1),
-			"new year's day": (1, 1),
-			"valentine": (2, 14),
-			"valentines": (2, 14),
-			"valentine's": (2, 14),
-			"valentines day": (2, 14),
-			"valentine's day": (2, 14),
-			"pi day": (3, 14),
-			"st patrick": (3, 17),
-			"st patricks": (3, 17),
-			"st patrick's": (3, 17),
-			"st patricks day": (3, 17),
-			"st patrick's day": (3, 17),
-			"saint patrick's day": (3, 17),
-			"april fools": (4, 1),
-			"april fool's": (4, 1),
-			"april fools day": (4, 1),
-			"april fool's day": (4, 1),
-			"earth day": (4, 22),
-			"may day": (5, 1),
-			"star wars day": (5, 4),
-			"syttende mai": (5, 17),
-			"constitution day": (5, 17),
-			"midsummer": (6, 21),
-			"summer solstice": (6, 21),
-			"independence day": (7, 4),
-			"halloween": (10, 31),
-			"all hallows eve": (10, 31),
-			"guy fawkes": (11, 5),
-			"bonfire night": (11, 5),
-			"winter solstice": (12, 21),
-			"yule": (12, 21),
-			"xmas eve": (12, 24),
-			"christmas eve": (12, 24),
-			"julaften": (12, 24),
-			"xmas": (12, 25),
-			"christmas": (12, 25),
-			"christmas day": (12, 25),
-			"boxing day": (12, 26),
-			"nye": (12, 31),
-			"new years eve": (12, 31),
-			"new year's eve": (12, 31)
-		]
-
-		guard let (month, day) = annualLookup[nameKey] else { return nil }
-		if let explicitYear {
-			return makeValidDate(year: explicitYear, month: month, day: day, calendar: calendar)
-		}
-		return resolveAnnualDate(
-			month: month,
-			day: day,
-			currentYear: currentYear,
-			today: today,
-			direction: direction,
-			calendar: calendar
+			calendar: calendar,
+			locale: locale,
+			tradition: tradition,
+			externalOverride: holidayOverride
 		)
-	}
-
-	private static func resolveMoveableHoliday(
-		_ key: String,
-		explicitYear: Int?,
-		currentYear: Int,
-		today: Date,
-		direction: Direction,
-		calendar: Calendar
-	) -> Date? {
-		let compute: (Int) -> Date?
-		switch key {
-		case "easter", "easter sunday":
-			compute = { easterSunday(year: $0, calendar: calendar) }
-		case "good friday":
-			compute = { year in
-				easterSunday(year: year, calendar: calendar).flatMap { calendar.date(byAdding: .day, value: -2, to: $0) }
-			}
-		case "easter monday":
-			compute = { year in
-				easterSunday(year: year, calendar: calendar).flatMap { calendar.date(byAdding: .day, value: 1, to: $0) }
-			}
-		case "thanksgiving":
-			compute = { usThanksgiving(year: $0, calendar: calendar) }
-		default:
-			return nil
-		}
-
-		if let explicitYear {
-			return compute(explicitYear)
-		}
-		guard let thisYear = compute(currentYear) else { return nil }
-		switch direction {
-		case .since:
-			return thisYear > today ? compute(currentYear - 1) : thisYear
-		case .until:
-			return thisYear < today ? compute(currentYear + 1) : thisYear
-		case .auto:
-			return thisYear
-		}
-	}
-
-	/// Anonymous Gregorian algorithm (Meeus/Jones/Butcher) for Gregorian Easter Sunday.
-	private static func easterSunday(year: Int, calendar: Calendar) -> Date? {
-		guard (1583...9999).contains(year) else { return nil }
-		let a = year % 19
-		let b = year / 100
-		let c = year % 100
-		let d = b / 4
-		let e = b % 4
-		let f = (b + 8) / 25
-		let g = (b - f + 1) / 3
-		let h = (19 * a + b - d - g + 15) % 30
-		let i = c / 4
-		let k = c % 4
-		let l = (32 + 2 * e + 2 * i - h - k) % 7
-		let m = (a + 11 * h + 22 * l) / 451
-		let month = (h + l - 7 * m + 114) / 31
-		let day = ((h + l - 7 * m + 114) % 31) + 1
-		return makeValidDate(year: year, month: month, day: day, calendar: calendar)
-	}
-
-	/// Fourth Thursday of November.
-	private static func usThanksgiving(year: Int, calendar: Calendar) -> Date? {
-		guard let nov1 = makeValidDate(year: year, month: 11, day: 1, calendar: calendar) else { return nil }
-		let weekday = calendar.component(.weekday, from: nov1) // 1 = Sun, 5 = Thu
-		let offsetToFirstThursday = (5 - weekday + 7) % 7
-		let day = 1 + offsetToFirstThursday + 21
-		return makeValidDate(year: year, month: 11, day: day, calendar: calendar)
 	}
 
 	private static func resolveClockTime(
@@ -650,7 +543,10 @@ nonisolated enum DateCalculator {
 		_ input: String,
 		referenceDate: Date,
 		direction: Direction,
-		calendar: Calendar
+		calendar: Calendar,
+		locale: Locale,
+		tradition: HolidayTradition,
+		holidayOverride: CalendarHolidays.Override?
 	) -> Date? {
 		let tokens = input.split(whereSeparator: \.isWhitespace).map(String.init)
 		guard tokens.count >= 2 else { return nil }
@@ -671,7 +567,10 @@ nonisolated enum DateCalculator {
 				referenceDate: referenceDate,
 				direction: direction,
 				calendar: calendar,
-				allowTimeZoneSuffix: false
+				locale: locale,
+				tradition: tradition,
+				allowTimeZoneSuffix: false,
+				holidayOverride: holidayOverride
 			) else { continue }
 			var comps = calendar.dateComponents([.year, .month, .day], from: baseDate)
 			comps.hour = clock.hour
@@ -722,7 +621,7 @@ nonisolated enum DateCalculator {
 		return year
 	}
 
-	private static func makeValidDate(year: Int, month: Int, day: Int, calendar: Calendar) -> Date? {
+	static func makeValidDate(year: Int, month: Int, day: Int, calendar: Calendar) -> Date? {
 		var components = DateComponents()
 		components.calendar = calendar
 		components.year = year
@@ -941,8 +840,9 @@ enum DateCalculationQuery {
 		command: String,
 		argument: String,
 		now: Date = Date(),
-		calendar: Calendar = .current,
-		locale: Locale = .current
+		calendar: Calendar = .autoupdatingCurrent,
+		locale: Locale = .autoupdatingCurrent,
+		tradition: HolidayTradition = .automatic
 	) -> [LauncherItem]? {
 		guard let unit = DateCalculator.Unit.parse(command) else { return nil }
 		let icon = NSImage(systemSymbolName: unit.isSubDay ? "clock" : "calendar", accessibilityDescription: nil) ?? NSImage()
@@ -955,7 +855,7 @@ enum DateCalculationQuery {
 					id: "date:hint:\(unit.rawValue)",
 					kind: .utility(.informational),
 					title: "@\(command) — \(unit.pluralName.capitalized) Calculator",
-					subtitle: "Type a date or holiday, e.g. until xmas, since 21st September, easter, midnight, or 2023-06-02 to 2026-12-15",
+					subtitle: "Type a date or holiday, e.g. until xmas, until orthodox easter, since 21st September, or 2023-06-02 to 2026-12-15",
 					url: nil,
 					uti: nil,
 					score: 1400,
@@ -970,14 +870,15 @@ enum DateCalculationQuery {
 			argument: trimmed,
 			now: now,
 			calendar: calendar,
-			locale: locale
+			locale: locale,
+			tradition: tradition
 		) else {
 			return [
 				LauncherItem(
 					id: "date:parse:\(unit.rawValue):\(trimmed)",
 					kind: .utility(.informational),
 					title: "Couldn’t parse date “\(trimmed)”",
-					subtitle: "Try e.g. 21st September, 12th of April, June 2 2023, 2023-06-02, or 1969",
+					subtitle: "Try e.g. 21st September, 12th of April, scandinavian xmas, orthodox easter, or 2023-06-02",
 					url: nil,
 					uti: nil,
 					score: 1400,
@@ -1005,10 +906,17 @@ enum DateCalculationQuery {
 	static func naturalItem(
 		for query: String,
 		now: Date = Date(),
-		calendar: Calendar = .current,
-		locale: Locale = .current
+		calendar: Calendar = .autoupdatingCurrent,
+		locale: Locale = .autoupdatingCurrent,
+		tradition: HolidayTradition = .automatic
 	) -> LauncherItem? {
-		guard let result = DateCalculator.evaluateNaturalQuery(query, now: now, calendar: calendar, locale: locale) else {
+		guard let result = DateCalculator.evaluateNaturalQuery(
+			query,
+			now: now,
+			calendar: calendar,
+			locale: locale,
+			tradition: tradition
+		) else {
 			return nil
 		}
 		let icon = NSImage(systemSymbolName: result.unit.isSubDay ? "clock" : "calendar", accessibilityDescription: nil) ?? NSImage()

@@ -191,7 +191,7 @@ struct SearchSettingsTab: View {
 				}
 			}
 
-			Section("Calculator") {
+			Section("Calculator & Dates") {
 				Toggle("Accept Both . and , as Decimal Separators", isOn: Binding(
 					get: { configStore.config.calculatorAllowBothDecimalSeparators },
 					set: {
@@ -199,12 +199,39 @@ struct SearchSettingsTab: View {
 						configStore.save()
 					}
 				))
-				Text("Uses your locale’s decimal separator (\(Locale.current.decimalSeparator ?? ".")) by default. Allowing both can misparse ambiguous numbers.")
+				Text("Uses your locale’s decimal separator (\(Locale.autoupdatingCurrent.decimalSeparator ?? ".")) by default. Allowing both can misparse ambiguous numbers.")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+
+				Picker("Holiday Calendar", selection: Binding(
+					get: { configStore.config.holidayTradition },
+					set: {
+						configStore.config.holidayTradition = $0
+						configStore.save()
+					}
+				)) {
+					ForEach(HolidayTradition.allCases) { tradition in
+						Text(tradition.displayName).tag(tradition)
+					}
+				}
+
+				Text(holidayCalendarDescription)
 					.font(.caption)
 					.foregroundStyle(.secondary)
 			}
 		}
 		.formStyle(.grouped)
+	}
+
+	private var holidayCalendarDescription: String {
+		let selected = configStore.config.holidayTradition
+		if selected == .automatic {
+			let detected = selected.resolved(for: .autoupdatingCurrent, timeZone: .autoupdatingCurrent)
+			let region = HolidayTradition.inferredRegionCode(locale: .autoupdatingCurrent, timeZone: .autoupdatingCurrent)
+			let regionTag = region.map { " (\($0))" } ?? ""
+			return "Detected \(detected.displayName)\(regionTag) from your region, currency, and timezone — \(detected.summary). Override on the fly with e.g. scandinavian xmas, english xmas, orthodox easter, or xmas (nordic)."
+		}
+		return "\(selected.summary). Override on the fly with e.g. scandinavian xmas, english xmas, orthodox easter, or xmas (nordic)."
 	}
 
 	private func addApplicationDirectory() {

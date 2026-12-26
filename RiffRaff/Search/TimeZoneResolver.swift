@@ -116,8 +116,8 @@ nonisolated enum TimeZoneResolver {
 	}
 
 	/// Splits a trailing timezone or city phrase (e.g. `13:30 in Berlin`, `12:00 UTC`, `noon New York`)
-	/// into its date/time prefix and resolved `TimeZone`, swallowing bind words like `in` or `at`.
-	static func splitTrailingTimeZone(_ input: String) -> (datePart: String, timeZone: TimeZone)? {
+	/// into its date/time prefix, resolved `TimeZone`, and the matched trailing text, swallowing bind words like `in` or `at`.
+	static func splitTrailingTimeZone(_ input: String) -> (datePart: String, timeZone: TimeZone, matchedText: String)? {
 		let tokens = input
 			.trimmingCharacters(in: .whitespacesAndNewlines)
 			.split(whereSeparator: \.isWhitespace)
@@ -136,7 +136,7 @@ nonisolated enum TimeZoneResolver {
 				prefixTokens.removeLast()
 			}
 			guard !prefixTokens.isEmpty else { continue }
-			return (prefixTokens.joined(separator: " "), tz)
+			return (prefixTokens.joined(separator: " "), tz, candidate)
 		}
 		return nil
 	}

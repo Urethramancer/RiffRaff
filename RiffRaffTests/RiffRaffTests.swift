@@ -906,4 +906,96 @@ final class RiffRaffTests: XCTestCase {
 			["--working-directory", "/Users/example/project", "-e", "/tmp/Riff-Raff.command"]
 		)
 	}
+
+	func testHolidayTraditionsGranularLocaleAndInlineGrammar() throws {
+		let gmt = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+		let oslo = try XCTUnwrap(TimeZone(identifier: "Europe/Oslo"))
+		let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+		let newYork = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+
+		// Granular OS settings: British English language + Norwegian currency and/or Oslo timezone -> Scandinavian (NO).
+		let britishWithNOK = Locale(identifier: "en_GB@currency=NOK")
+		XCTAssertEqual(HolidayTradition.inferredRegionCode(locale: britishWithNOK, timeZone: oslo), "NO")
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: britishWithNOK, timeZone: oslo), .scandinavian)
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "en_GB"), timeZone: oslo), .scandinavian)
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "en_GB"), timeZone: london), .english)
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "en_US@currency=CAD"), timeZone: gmt), .northAmerican)
+		XCTAssertEqual(HolidayTradition.inferredRegionCode(locale: Locale(identifier: "en_US@currency=CAD"), timeZone: gmt), "CA")
+		// Explicit non-default locale region (nb_NO) is preserved even when travelling to another timezone.
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "nb_NO"), timeZone: newYork), .scandinavian)
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "de_DE"), timeZone: gmt), .centralEuropean)
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "fr_FR"), timeZone: gmt), .westernEuropean)
+		XCTAssertEqual(HolidayTradition.automatic.resolved(for: Locale(identifier: "ru_RU"), timeZone: gmt), .orthodox)
+
+		// Date resolution across traditions (now = 2026-12-15 12:00 UTC).
+		var utcCalendar = Calendar(identifier: .gregorian)
+		utcCalendar.timeZone = gmt
+		let now = try XCTUnwrap(utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+		let enGB = Locale(identifier: "en_GB")
+
+		// Scandinavian & Central European celebrate Christmas on 24 Dec (9 days from 15 Dec).
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "9")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .centralEuropean)?.numericText, "9")
+		// English, Western European & North American celebrate Christmas on 25 Dec (10 days from 15 Dec).
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "10")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .westernEuropean)?.numericText, "10")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .northAmerican)?.numericText, "10")
+		// Eastern Orthodox celebrates Christmas on 7 Jan (23 days from 15 Dec 2026 -> 7 Jan 2027) and Christmas Eve on 6 Jan.
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .orthodox)?.numericText, "23")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas eve", now: now, calendar: utcCalendar, locale: enGB, tradition: .orthodox)?.numericText, "22")
+		// Automatic with Oslo timezone + British English + NOK resolves xmas to 24 Dec (9 days).
+		var osloCalendar = Calendar(identifier: .gregorian)
+		osloCalendar.timeZone = oslo
+		let osloNow = try XCTUnwrap(osloCalendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas", now: osloNow, calendar: osloCalendar, locale: britishWithNOK, tradition: .automatic)?.numericText, "9")
+
+		// Explicit unambiguous names always stay fixed regardless of tradition.
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until christmas day", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "10")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until julaften", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "9")
+
+		// On-the-fly calendar grammar (leading, trailing, parenthetical, country+timezone).
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until scandinavian xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "9")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until english xmas", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "10")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas (orthodox)", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "23")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas in scandinavia", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "9")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas in norway", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "9")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas in england", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "10")
+		// Sub-day queries combine both the regional holiday date AND the country's timezone (24 Dec 00:00 CET = 23 Dec 23:00 UTC -> 203h from 15 Dec 12:00 UTC).
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("hours until xmas in norway", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "203")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("hours until xmas in england", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "228")
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas per orthodox", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "23")
+		// Greek Revised Julian: Christmas on 25 Dec, Easter on Orthodox Easter.
+		XCTAssertEqual(DateCalculator.evaluateNaturalQuery("days until xmas in greece", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "10")
+
+		// Orthodox Easter vs Western Easter (2027: Western Mar 28 = 103 days, Orthodox May 2 = 138 days).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until western easter 2027", now: now, calendar: utcCalendar, locale: enGB, tradition: .orthodox)?.numericText, "103")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until orthodox easter 2027", now: now, calendar: utcCalendar, locale: enGB, tradition: .scandinavian)?.numericText, "138")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until easter (orthodox) 2027", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "138")
+		// 2026 Orthodox Easter was 12 April (247 days before 15 Dec 2026).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since orthodox easter 2026", now: now, calendar: utcCalendar, locale: enGB, tradition: .english)?.numericText, "247")
+
+		// Regional moveable holidays: Canadian vs US Thanksgiving, Mother's Day, Father's Day.
+		// 2026 Canadian Thanksgiving = 12 Oct (64 days before 15 Dec); US Thanksgiving = 26 Nov (19 days before 15 Dec).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since canadian thanksgiving", now: now, calendar: utcCalendar, locale: enGB)?.numericText, "64")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since thanksgiving in canada", now: now, calendar: utcCalendar, locale: enGB)?.numericText, "64")
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since us thanksgiving", now: now, calendar: utcCalendar, locale: enGB)?.numericText, "19")
+		// 2027 Norwegian Mother's Day = 2nd Sun Feb = 14 Feb 2027 (61 days after 15 Dec 2026).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until norwegian mother's day", now: now, calendar: utcCalendar, locale: enGB)?.numericText, "61")
+		// 2027 British Mother's Day (Mothering Sunday) = 3 weeks before 28 Mar 2027 = 7 Mar 2027 (82 days after 15 Dec 2026).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "until british mother's day", now: now, calendar: utcCalendar, locale: enGB)?.numericText, "82")
+		// 2026 Nordic Father's Day = 2nd Sun Nov = 8 Nov 2026 (37 days before 15 Dec 2026).
+		XCTAssertEqual(DateCalculator.evaluateCommand(unit: .days, argument: "since scandinavian father's day", now: now, calendar: utcCalendar, locale: enGB)?.numericText, "37")
+
+		// Config encode/decode round-trip and legacy default fallback.
+		var config = RiffRaffConfig.defaultConfig
+		XCTAssertEqual(config.holidayTradition, .automatic)
+		config.holidayTradition = .scandinavian
+		let encoded = try JSONEncoder().encode(config)
+		let decoded = try JSONDecoder().decode(RiffRaffConfig.self, from: encoded)
+		XCTAssertEqual(decoded.holidayTradition, .scandinavian)
+
+		let legacyJSON = Data("{\"maxResults\": 10}".utf8)
+		let decodedLegacy = try JSONDecoder().decode(RiffRaffConfig.self, from: legacyJSON)
+		XCTAssertEqual(decodedLegacy.holidayTradition, .automatic)
+	}
 }

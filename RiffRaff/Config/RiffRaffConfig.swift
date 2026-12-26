@@ -532,6 +532,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 	var inputHistoryLimit: Int
 	var inputHistoryRules: [String: InputHistoryRule]
 	var calculatorAllowBothDecimalSeparators: Bool
+	var holidayTradition: HolidayTradition
 	var terminalBundleID: String?
 
 	static let defaultWebSearchTemplate = "https://duckduckgo.com/?q={query}"
@@ -566,6 +567,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 		inputHistoryLimit: Int = RiffRaffConfig.defaultInputHistoryLimit,
 		inputHistoryRules: [String: InputHistoryRule] = RiffRaffConfig.defaultInputHistoryRules,
 		calculatorAllowBothDecimalSeparators: Bool = false,
+		holidayTradition: HolidayTradition = .automatic,
 		terminalBundleID: String? = nil
 	) {
 		self.hotKey = hotKey
@@ -594,6 +596,7 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 			InputHistoryRule(enabled: $0.enabled, limit: Self.clampedInputHistoryLimit($0.limit))
 		}
 		self.calculatorAllowBothDecimalSeparators = calculatorAllowBothDecimalSeparators
+		self.holidayTradition = holidayTradition
 		self.terminalBundleID = terminalBundleID
 	}
 
@@ -645,6 +648,10 @@ nonisolated struct RiffRaffConfig: Codable, Equatable, Sendable {
 			Bool.self,
 			forKey: .calculatorAllowBothDecimalSeparators
 		) ?? defaults.calculatorAllowBothDecimalSeparators
+		holidayTradition = try container.decodeIfPresent(
+			HolidayTradition.self,
+			forKey: .holidayTradition
+		) ?? defaults.holidayTradition
 		let decodedTerminal = try container.decodeIfPresent(String.self, forKey: .terminalBundleID)?
 			.trimmingCharacters(in: .whitespacesAndNewlines)
 		terminalBundleID = (decodedTerminal?.isEmpty == false) ? decodedTerminal : defaults.terminalBundleID

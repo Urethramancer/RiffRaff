@@ -64,7 +64,7 @@ Running apps show available shortcuts in the sidebar. `⌘H` hides, `⌘Q` reque
 
 ## Date and time calculations
 
-Type plain-language date or time queries directly in the search bar, such as `days since 21st September`, `weeks since 12th of April`, `days until xmas`, `hours since 12:00 UTC`, `minutes since 13:30 in Berlin`, or `days between 2023-06-02 and 2026-12-15`. Named holidays and events (including `xmas`, `new year`, `easter`, `halloween`, `valentine's day`, `thanksgiving`, `midsummer`, `winter solstice`, `midnight`, `noon`, weekdays and `unix epoch`) and timezone/city suffixes (`UTC`, `CET`, `UTC+2`, `Berlin`, `in New York`, `Tokyo`) are supported. Or use the `@` commands:
+Type plain-language date or time queries directly in the search bar, such as `days since 21st September`, `weeks since 12th of April`, `days until xmas`, `hours since 12:00 UTC`, `minutes since 13:30 in Berlin`, or `days between 2023-06-02 and 2026-12-15`. Named holidays and events (including `xmas`, `new year`, `easter`, `halloween`, `valentine's day`, `thanksgiving`, `midsummer`, `mother's day`, `father's day`, `winter solstice`, `midnight`, `noon`, weekdays and `unix epoch`) and timezone/city suffixes (`UTC`, `CET`, `UTC+2`, `Berlin`, `in New York`, `Tokyo`) are supported. Regional holiday dates follow the **Holiday Calendar** setting in **Settings → Search** (defaulting to automatic detection from macOS region, currency and timezone) and can be overridden on the fly with leading, trailing or parenthetical calendar modifiers (for example `scandinavian xmas`, `english xmas`, `orthodox easter`, `xmas (nordic)`, `xmas in norway`, `thanksgiving in canada`). Or use the `@` commands:
 
 | Command | Action |
 | --- | --- |

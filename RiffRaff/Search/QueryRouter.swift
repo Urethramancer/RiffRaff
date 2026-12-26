@@ -514,7 +514,11 @@ final class QueryRouter {
 		) {
 			return result
 		}
-		return DateCalculator.evaluateNaturalQuery(trimmed, locale: resolvedLocale)?.numericText
+		return DateCalculator.evaluateNaturalQuery(
+			trimmed,
+			locale: resolvedLocale,
+			tradition: configStore.config.holidayTradition
+		)?.numericText
 	}
 
 	private func calculatorItems(for query: String) -> [LauncherItem] {
@@ -542,7 +546,11 @@ final class QueryRouter {
 				)
 			]
 		}
-		if let dateItem = DateCalculationQuery.naturalItem(for: query, locale: locale) {
+		if let dateItem = DateCalculationQuery.naturalItem(
+			for: query,
+			locale: locale,
+			tradition: configStore.config.holidayTradition
+		) {
 			return [dateItem]
 		}
 		return []
@@ -804,7 +812,12 @@ final class QueryRouter {
 			if results != toolItems { results = toolItems }
 			return
 		}
-		if let dateItems = DateCalculationQuery.items(command: name, argument: argument, locale: locale) {
+		if let dateItems = DateCalculationQuery.items(
+			command: name,
+			argument: argument,
+			locale: locale,
+			tradition: configStore.config.holidayTradition
+		) {
 			if results != dateItems { results = dateItems }
 			return
 		}
